@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { io } from 'socket.io-client';
 import {
   ChevronRight, Menu, X, BookOpen, Code, Palette, UtensilsCrossed,
   Camera, Music, LayoutDashboard, Search, LogIn, LogOut, User as UserIcon,
@@ -9,8 +8,7 @@ import {
 import useAuthStore from '../store/authStore';
 import BrandLogo from './BrandLogo';
 import api from '../lib/api';
-
-const SOCKET_URL = import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:5000';
+import { ensureSharedSocket, disconnectSharedSocket } from '../lib/socket';
 
 const navLinks = [
   { label: 'Browse', href: '/browse' },
@@ -48,34 +46,47 @@ export default function Navbar() {
   const [bellOpen, setBellOpen] = useState(false);
   const bellRef = useRef(null);
 
-  // Global socket presence registration
+  // Shared singleton socket + instant unread badge updates
   const currentUserId = user?._id || user?.id;
   useEffect(() => {
-    if (!currentUserId) return;
-    const token = localStorage.getItem('cosen_token');
-    const socket = io(SOCKET_URL, {
-      auth: { token },
-      transports: ['websocket', 'polling'],
-    });
-    socket.on('connect', () => {
-      socket.emit('register_user', currentUserId);
-    });
-    return () => socket.disconnect();
-  }, [currentUserId]);
+    if (!currentUserId) {
+      setUnreadDMs(0);
+      disconnectSharedSocket();
+      return undefined;
+    }
 
-  // Poll unread DM count every 30s
-  useEffect(() => {
-    if (!user) { setUnreadDMs(0); return; }
-    const fetch = async () => {
+    let cancelled = false;
+    let activeSock = null;
+
+    const refreshUnread = async () => {
       try {
         const { data } = await api.get('/conversations/unread-count');
-        setUnreadDMs(data.count || 0);
-      } catch { /* ignore */ }
+        if (!cancelled) setUnreadDMs(data.count || 0);
+      } catch {
+        /* ignore */
+      }
     };
-    fetch();
-    const id = setInterval(fetch, 30000);
-    return () => clearInterval(id);
-  }, [user]);
+
+    refreshUnread();
+
+    ensureSharedSocket(currentUserId).then((sock) => {
+      if (!sock || cancelled) return;
+      activeSock = sock;
+      sock.on('inbox_update', refreshUnread);
+      sock.on('unread_refresh', refreshUnread);
+    });
+
+    // Fallback 60s sync in case of temporary offline wake
+    const id = setInterval(refreshUnread, 60000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+      if (activeSock) {
+        activeSock.off('inbox_update', refreshUnread);
+        activeSock.off('unread_refresh', refreshUnread);
+      }
+    };
+  }, [currentUserId]);
 
   // Poll notification count every 30s
   useEffect(() => {
@@ -238,7 +249,7 @@ export default function Navbar() {
         id="main-navbar"
         className={`fixed w-full z-50 transition-all duration-500 ${
           isOnHero 
-            ? 'bg-transparent border-b border-white/10' 
+            ? 'bg-transparent border-b border-black/[0.06]' 
             : (scrolled ? 'nav-scrolled' : 'nav-default')
         }`}
         style={{
@@ -250,7 +261,7 @@ export default function Navbar() {
 
             {/* ── Logo ── */}
             <div className="-ml-2 sm:-ml-4 flex items-center">
-              <BrandLogo size="md" variant={isOnHero ? 'light' : 'dark'} />
+              <BrandLogo size="md" variant="dark" />
             </div>
 
             {/* ── Desktop Nav Links ── */}
@@ -262,7 +273,7 @@ export default function Navbar() {
                   className="flex items-center gap-1 px-3 py-2 rounded-md text-sm font-semibold transition-colors duration-200"
                   style={{
                     color: isOnHero
-                      ? 'rgba(255,255,255,0.88)'
+                      ? (categoriesOpen ? '#256b4c' : '#37352f')
                       : (categoriesOpen ? '#635BFF' : '#425466'),
                     background: categoriesOpen && !isOnHero ? '#635BFF0D' : 'transparent',
                     fontFamily: 'Plus Jakarta Sans, sans-serif'
@@ -310,7 +321,7 @@ export default function Navbar() {
                   className="px-3 py-2 rounded-md text-sm font-semibold transition-colors duration-200"
                   style={{
                     color: isOnHero
-                      ? 'rgba(255,255,255,0.88)'
+                      ? '#37352f'
                       : (location.pathname === link.href ? '#635BFF' : '#425466'),
                     background: !isOnHero && location.pathname === link.href ? '#635BFF0D' : 'transparent',
                     fontFamily: 'Plus Jakarta Sans, sans-serif',
@@ -326,7 +337,7 @@ export default function Navbar() {
                 className="px-3 py-2 rounded-md text-sm font-semibold transition-colors duration-200 flex items-center gap-1.5"
                 style={{
                   color: isOnHero
-                    ? 'rgba(255,255,255,0.88)'
+                    ? '#37352f'
                     : (location.pathname === '/dashboard' ? '#635BFF' : '#425466'),
                   background: !isOnHero && location.pathname === '/dashboard' ? '#635BFF0D' : 'transparent',
                   fontFamily: 'Plus Jakarta Sans, sans-serif',
@@ -435,9 +446,9 @@ export default function Navbar() {
                 to="/browse"
                 id="nav-search-icon"
                 className="p-2 rounded-lg transition-colors"
-                style={{ color: isOnHero ? 'rgba(255,255,255,0.80)' : '#425466' }}
-                onMouseEnter={e => { e.currentTarget.style.background = isOnHero ? 'rgba(255,255,255,0.12)' : '#F6F9FC'; e.currentTarget.style.color = isOnHero ? '#fff' : '#0A2540'; }}
-                onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = isOnHero ? 'rgba(255,255,255,0.80)' : '#425466'; }}
+                style={{ color: isOnHero ? '#504e49' : '#425466' }}
+                onMouseEnter={e => { e.currentTarget.style.background = isOnHero ? 'rgba(55,53,47,0.06)' : '#F6F9FC'; e.currentTarget.style.color = isOnHero ? '#256b4c' : '#0A2540'; }}
+                onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = isOnHero ? '#504e49' : '#425466'; }}
                 title="Search services"
               >
                 <Search className="h-4 w-4" />
@@ -510,19 +521,25 @@ export default function Navbar() {
                     id="nav-signin"
                     className="flex items-center gap-1.5 px-4 py-2 rounded-md text-sm font-semibold transition-all border"
                     style={{
-                      color: isOnHero ? 'rgba(255,255,255,0.88)' : '#0A2540',
-                      border: isOnHero ? '1px solid rgba(255,255,255,0.30)' : '1px solid #E6EBF1',
+                      color: isOnHero ? '#37352f' : '#0A2540',
+                      background: isOnHero ? 'rgba(255,255,255,0.68)' : 'transparent',
+                      border: isOnHero ? '1px solid rgba(55,53,47,0.14)' : '1px solid #E6EBF1',
                       fontFamily: 'Plus Jakarta Sans, sans-serif',
                     }}
-                    onMouseEnter={e => { e.currentTarget.style.borderColor = '#635BFF'; e.currentTarget.style.color = '#635BFF'; }}
+                    onMouseEnter={e => { e.currentTarget.style.borderColor = isOnHero ? '#2e7d5b' : '#635BFF'; e.currentTarget.style.color = isOnHero ? '#256b4c' : '#635BFF'; }}
                     onMouseLeave={e => {
-                      e.currentTarget.style.borderColor = isOnHero ? 'rgba(255,255,255,0.30)' : '#E6EBF1';
-                      e.currentTarget.style.color = isOnHero ? 'rgba(255,255,255,0.88)' : '#0A2540';
+                      e.currentTarget.style.borderColor = isOnHero ? 'rgba(55,53,47,0.14)' : '#E6EBF1';
+                      e.currentTarget.style.color = isOnHero ? '#37352f' : '#0A2540';
                     }}
                   >
                     <LogIn className="h-3.5 w-3.5" /> Sign in
                   </Link>
-                  <Link to="/signup" id="nav-cta" className="btn-primary text-sm py-2 px-5">
+                  <Link
+                    to="/signup"
+                    id="nav-cta"
+                    className="btn-primary text-sm py-2 px-5"
+                    style={isOnHero ? { backgroundColor: '#2e7d5b', boxShadow: '0 8px 20px -8px rgba(46,125,91,0.65)' } : undefined}
+                  >
                     Start for free <ChevronRight className="h-4 w-4" />
                   </Link>
                 </>
@@ -785,14 +802,21 @@ export default function Navbar() {
               <span className="text-[10px] font-semibold transition-colors" style={{ color: bellOpen ? '#635BFF' : '#8792A2' }}>Alerts</span>
             </button>
 
-            {/* Post (center floating button) */}
-            <Link to="/services/new" className="flex flex-col items-center justify-center w-full h-full transition-colors relative group">
-              <div className="absolute -top-5 w-12 h-12 rounded-full flex items-center justify-center shadow-lg border-4 transition-transform group-hover:scale-105"
-                   style={{ background: '#635BFF', borderColor: '#fff', boxShadow: '0 8px 16px rgba(99,91,255,0.25)' }}>
-                <PlusSquare className="h-5 w-5 text-white" />
-              </div>
-              <span className="text-[10px] font-semibold mt-6 transition-colors" style={{ color: location.pathname === '/services/new' ? '#635BFF' : '#8792A2' }}>Post</span>
-            </Link>
+            {/* Post (center floating button ONLY for Admin-verified sellers; Dashboard otherwise) */}
+            {(user.role === 'admin' || ((user.role === 'both' || user.role === 'seller') && user.idCardStatus === 'approved')) ? (
+              <Link to="/services/new" className="flex flex-col items-center justify-center w-full h-full transition-colors relative group">
+                <div className="absolute -top-5 w-12 h-12 rounded-full flex items-center justify-center shadow-lg border-4 transition-transform group-hover:scale-105"
+                     style={{ background: '#111827', borderColor: '#fff', boxShadow: '0 8px 16px rgba(17,24,39,0.22)' }}>
+                  <PlusSquare className="h-5 w-5 text-white" />
+                </div>
+                <span className="text-[10px] font-semibold mt-6 transition-colors" style={{ color: location.pathname === '/services/new' ? '#111827' : '#8792A2' }}>Post</span>
+              </Link>
+            ) : (
+              <Link to="/dashboard" className="flex flex-col items-center justify-center w-full h-full transition-colors group">
+                <LayoutDashboard className="h-5 w-5 mb-1 transition-colors" style={{ color: location.pathname === '/dashboard' ? '#111827' : '#8792A2' }} />
+                <span className="text-[10px] font-semibold transition-colors" style={{ color: location.pathname === '/dashboard' ? '#111827' : '#8792A2' }}>Dashboard</span>
+              </Link>
+            )}
 
             {/* Messages */}
             <Link to="/messages" className="flex flex-col items-center justify-center w-full h-full transition-colors relative group">

@@ -6,7 +6,7 @@ const bcrypt = require('bcryptjs');
 const { supabase } = require('../config/db');
 const { protect } = require('../middleware/auth');
 const { OAuth2Client } = require('google-auth-library');
-const googleClient = new OAuth2Client(process.env.VITE_GOOGLE_CLIENT_ID);
+const googleClient = new OAuth2Client(process.env.VITE_GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID);
 const sendEmail = require('../utils/sendEmail');
 
 
@@ -32,11 +32,13 @@ const buildUserPayload = (u) => ({
   isEmailVerified: u.is_email_verified,
   phone: u.phone,
   isPhoneVerified: u.is_phone_verified,
+  upiId: u.upi_id || null,
   dob: u.dob,
   gender: u.gender || null,
   idCardImageUrl: u.id_card_image_url,
   idCardStatus: u.id_card_status || 'unsubmitted',
   idCardRejectionReason: u.id_card_rejection_reason || null,
+  isSellerVerified: u.id_card_status === 'approved',
   isSuspended: u.is_suspended || false,
   instagramUrl: u.instagram_url,
   facebookUrl: u.facebook_url,
@@ -47,17 +49,93 @@ const buildUserPayload = (u) => ({
 });
 
 const signToken = (id) =>
-  jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRE });
+  jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRE || '7d' });
+
+const getCookieOptions = () => {
+  const isProd = process.env.NODE_ENV === 'production';
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+    path: '/',
+  };
+};
+
+const getPendingCookieOptions = () => {
+  const isProd = process.env.NODE_ENV === 'production';
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
+    maxAge: 15 * 60 * 1000, // 15 minutes
+    path: '/',
+  };
+};
+
+// Temporary in-memory store for pending registrations (keyed by email, 15-min TTL)
+// Paired with signed HttpOnly cookie `cosen_pending_reg` so verification works
+// both statelessly across server restarts and via email lookup.
+const pendingRegistrations = new Map();
+
+const setPendingRegistration = (res, pendingUser) => {
+  pendingRegistrations.set(pendingUser.email, pendingUser);
+  const pendingToken = jwt.sign({ pendingUser }, process.env.JWT_SECRET, { expiresIn: '15m' });
+  res.cookie('cosen_pending_reg', pendingToken, getPendingCookieOptions());
+};
+
+const getPendingRegistration = (req) => {
+  const pendingToken = req.cookies?.cosen_pending_reg;
+  if (pendingToken) {
+    try {
+      const decoded = jwt.verify(pendingToken, process.env.JWT_SECRET);
+      if (decoded?.pendingUser) {
+        const mem = pendingRegistrations.get(decoded.pendingUser.email);
+        if (mem && mem.otpExpire > Date.now()) {
+          return mem;
+        }
+        return decoded.pendingUser;
+      }
+    } catch {
+      // Cookie expired or invalid — fall through to body email lookup
+    }
+  }
+  const email = req.body?.email?.toLowerCase()?.trim();
+  if (email && pendingRegistrations.has(email)) {
+    const pending = pendingRegistrations.get(email);
+    if (pending.otpExpire > Date.now()) {
+      return pending;
+    }
+    pendingRegistrations.delete(email);
+  }
+  return null;
+};
+
+const clearPendingRegistration = (res, email) => {
+  if (email) pendingRegistrations.delete(email);
+  const { maxAge, ...clearOpts } = getPendingCookieOptions();
+  res.clearCookie('cosen_pending_reg', clearOpts);
+};
 
 const sendToken = (user, statusCode, res, message = 'Success') => {
   const token = signToken(user.id);
+  res.cookie('cosen_token', token, getCookieOptions());
   res.status(statusCode).json({
     success: true,
     message,
-    token,
     user: buildUserPayload(user),
   });
 };
+
+// ─────────────────────────────────────────────────────────────
+// POST /api/auth/logout
+// ─────────────────────────────────────────────────────────────
+router.post('/logout', (req, res) => {
+  const { maxAge, ...clearOpts } = getCookieOptions();
+  res.clearCookie('cosen_token', clearOpts);
+  clearPendingRegistration(res);
+  res.status(200).json({ success: true, message: 'Logged out successfully' });
+});
 
 // ─────────────────────────────────────────────────────────────
 // POST /api/auth/check-user
@@ -69,12 +147,20 @@ router.post('/check-user', async (req, res) => {
     let phoneTaken = false;
 
     if (email) {
-      const { data } = await supabase.from('users').select('id').eq('email', email.toLowerCase()).maybeSingle();
-      if (data) emailTaken = true;
+      const { data } = await supabase
+        .from('users')
+        .select('id, is_email_verified')
+        .eq('email', email.toLowerCase().trim())
+        .maybeSingle();
+      if (data && data.is_email_verified !== false) emailTaken = true;
     }
     if (phone) {
-      const { data } = await supabase.from('users').select('id').eq('phone', phone).maybeSingle();
-      if (data) phoneTaken = true;
+      const { data } = await supabase
+        .from('users')
+        .select('id, is_email_verified')
+        .eq('phone', phone.trim())
+        .maybeSingle();
+      if (data && data.is_email_verified !== false) phoneTaken = true;
     }
 
     return res.status(200).json({ success: true, emailTaken, phoneTaken });
@@ -86,6 +172,8 @@ router.post('/check-user', async (req, res) => {
 
 // ─────────────────────────────────────────────────────────────
 // POST /api/auth/register
+// (Approach 1: Holds registration in pending state & sends OTP;
+//  user row is ONLY inserted into DB after OTP verification)
 // ─────────────────────────────────────────────────────────────
 router.post('/register', async (req, res) => {
   try {
@@ -95,7 +183,9 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Name, email, password, and phone number are required' });
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.(edu|ac\.in)$/.test(email)) {
+    const normalizedEmail = email.toLowerCase().trim();
+
+    if (!/^[^\s@]+@[^\s@]+\.(edu|ac\.in)$/.test(normalizedEmail)) {
       return res.status(400).json({
         success: false,
         message: 'Only university emails are allowed (.edu or .ac.in)',
@@ -106,14 +196,14 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Password must be at least 8 characters' });
     }
 
-    // Check if email already in use
+    // Check if email already in use by a verified user
     const { data: existing } = await supabase
       .from('users')
-      .select('id')
-      .eq('email', email.toLowerCase())
+      .select('id, is_email_verified')
+      .eq('email', normalizedEmail)
       .maybeSingle();
 
-    if (existing) {
+    if (existing && existing.is_email_verified !== false) {
       return res.status(400).json({ success: false, message: 'An account with this email already exists' });
     }
 
@@ -123,41 +213,40 @@ router.post('/register', async (req, res) => {
     // Generate 6-digit OTP
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
     const hashedOtp = crypto.createHash('sha256').update(otp).digest('hex');
-    const authExpire = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    const otpExpire = Date.now() + 15 * 60 * 1000;
 
-    // Map wizard role value to DB role
-    const dbRole = role === 'seller' ? 'seller' : role === 'buyer' ? 'buyer' : 'both';
+    // Map wizard role value to DB role ('student' for only as a student, 'both' for student + seller both)
+    const dbRole = (role === 'student' || role === 'buyer') ? 'student' : role === 'seller' ? 'seller' : 'both';
 
-    const { data: user, error } = await supabase
-      .from('users')
-      .insert({
-        name: name.trim(),
-        email: email.toLowerCase().trim(),
-        password: hashedPassword,
-        department: department || '',
-        year_of_study: yearOfStudy || '',
-        bio: bio || '',
-        role: dbRole,
-        gender: gender || null,
-        phone: phone.trim(),
-        is_phone_verified: false,
-        is_email_verified: false,
-        is_onboarding_complete: false,
-        email_verification_token: hashedOtp,
-        email_verification_expire: authExpire,
-      })
-      .select()
-      .single();
+    const pendingUser = {
+      name: name.trim(),
+      email: normalizedEmail,
+      password: hashedPassword,
+      department: department || '',
+      year_of_study: yearOfStudy || '',
+      bio: bio || '',
+      role: dbRole,
+      gender: gender || null,
+      phone: phone.trim(),
+      hashedOtp,
+      otpExpire,
+    };
 
-    if (error) throw error;
+    // Store pending registration in signed HttpOnly cookie + memory (NOT in Supabase users table yet)
+    setPendingRegistration(res, pendingUser);
 
     // ✅ Send response IMMEDIATELY — don't block on email delivery
-    sendToken(user, 201, res, 'Account created! Please check your email for the verification OTP.');
+    res.status(201).json({
+      success: true,
+      pendingVerification: true,
+      email: normalizedEmail,
+      message: 'Verification OTP sent! Please check your email to verify and create your account.',
+    });
 
     // 🔥 Send OTP email in background (non-blocking)
     const message = `Welcome to Cosen!\n\nYour email verification code is: ${otp}\n\nThis code will expire in 15 minutes.`;
     sendEmail({
-      email: user.email,
+      email: normalizedEmail,
       subject: 'Cosen Email Verification - OTP Code',
       message
     }).catch((err) => {
@@ -328,7 +417,7 @@ router.post('/google', async (req, res) => {
 
     const ticket = await googleClient.verifyIdToken({
       idToken: token,
-      audience: process.env.VITE_GOOGLE_CLIENT_ID,
+      audience: process.env.VITE_GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID,
     });
 
     const payload = ticket.getPayload();
@@ -402,7 +491,7 @@ router.put('/onboarding', protect, async (req, res) => {
     // Profile photo is mandatory for sellers and both
     const { data: currentUser } = await supabase
       .from('users')
-      .select('role')
+      .select('role, id_card_status')
       .eq('id', req.user._id)
       .single();
 
@@ -421,7 +510,6 @@ router.put('/onboarding', protect, async (req, res) => {
       x_url: xUrl || '',
       platform_agreement_accepted: true,
       is_onboarding_complete: true,
-      id_card_status: 'pending',
     };
 
     if (avatarUrl) {
@@ -430,6 +518,11 @@ router.put('/onboarding', protect, async (req, res) => {
 
     if (idCardImageUrl) {
       updateData.id_card_image_url = idCardImageUrl;
+      if (currentUser?.id_card_status !== 'approved') {
+        updateData.id_card_status = 'pending';
+      }
+    } else if (!currentUser?.id_card_status) {
+      updateData.id_card_status = 'unsubmitted';
     }
 
     const { data: updatedUser, error } = await supabase
@@ -454,25 +547,101 @@ router.put('/onboarding', protect, async (req, res) => {
 
 // ─────────────────────────────────────────────────────────────
 // POST /api/auth/verify-otp
+// (Approach 1: Verifies OTP from pending registration and ONLY THEN
+//  inserts the user row into Supabase with is_email_verified: true)
 // ─────────────────────────────────────────────────────────────
-router.post('/verify-otp', protect, async (req, res) => {
+router.post('/verify-otp', async (req, res) => {
   try {
     const { otp } = req.body;
     if (!otp) {
       return res.status(400).json({ success: false, message: 'OTP is required' });
     }
 
-    // ── TEST MODE OTP BYPASS ──
-    // When NODE_ENV=test, accept '123456' as a universal OTP
-    if (process.env.NODE_ENV === 'test' && otp.toString() === '123456') {
+    const isTestBypass = process.env.NODE_ENV === 'test' && otp.toString() === '123456';
+    const hashedOtp = crypto.createHash('sha256').update(otp.toString()).digest('hex');
+
+    // 1. Primary Flow (Approach 1): Pending registration in cookie / memory
+    const pending = getPendingRegistration(req);
+    if (pending) {
+      const isValidOtp = isTestBypass || (pending.hashedOtp === hashedOtp && Date.now() < pending.otpExpire);
+      if (!isValidOtp) {
+        return res.status(400).json({ success: false, message: 'Invalid or expired OTP.' });
+      }
+
+      // Ensure email wasn't claimed by a verified account in the meantime
+      const { data: existing } = await supabase
+        .from('users')
+        .select('id, is_email_verified')
+        .eq('email', pending.email)
+        .maybeSingle();
+
+      if (existing) {
+        if (existing.is_email_verified !== false) {
+          clearPendingRegistration(res, pending.email);
+          return res.status(400).json({ success: false, message: 'An account with this email already exists.' });
+        }
+        // Clean up any legacy unverified ghost row from before Approach 1
+        await supabase.from('users').delete().eq('id', existing.id);
+      }
+
+      // Now insert the verified user into Supabase users table
+      const { data: newUser, error: insertError } = await supabase
+        .from('users')
+        .insert({
+          name: pending.name,
+          email: pending.email,
+          password: pending.password,
+          department: pending.department || '',
+          year_of_study: pending.year_of_study || '',
+          bio: pending.bio || '',
+          role: pending.role,
+          gender: pending.gender || null,
+          phone: pending.phone,
+          is_phone_verified: false,
+          is_email_verified: true,
+          is_onboarding_complete: false,
+          email_verification_token: null,
+          email_verification_expire: null,
+        })
+        .select()
+        .single();
+
+      if (insertError) throw insertError;
+
+      clearPendingRegistration(res, pending.email);
+      return sendToken(
+        newUser,
+        200,
+        res,
+        isTestBypass ? 'Email verified successfully! (test mode)' : 'Email verified successfully!'
+      );
+    }
+
+    // 2. Fallback Flow: Legacy unverified user who already has a cosen_token cookie
+    const token = req.cookies?.cosen_token;
+    if (!token) {
+      return res.status(400).json({
+        success: false,
+        message: 'Verification session expired. Please sign up again.',
+      });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(token, process.env.JWT_SECRET);
+    } catch {
+      return res.status(401).json({ success: false, message: 'Session expired. Please sign up again.' });
+    }
+
+    if (isTestBypass) {
       const { data: updatedUser, error } = await supabase
         .from('users')
         .update({
           is_email_verified: true,
           email_verification_token: null,
-          email_verification_expire: null
+          email_verification_expire: null,
         })
-        .eq('id', req.user._id)
+        .eq('id', decoded.id)
         .select()
         .single();
 
@@ -481,17 +650,14 @@ router.post('/verify-otp', protect, async (req, res) => {
       return res.status(200).json({
         success: true,
         message: 'Email verified successfully! (test mode)',
-        user: buildUserPayload(updatedUser)
+        user: buildUserPayload(updatedUser),
       });
     }
-
-    const hashedOtp = crypto.createHash('sha256').update(otp.toString()).digest('hex');
-
 
     const { data: user } = await supabase
       .from('users')
       .select('id')
-      .eq('id', req.user._id)
+      .eq('id', decoded.id)
       .eq('email_verification_token', hashedOtp)
       .gt('email_verification_expire', new Date().toISOString())
       .maybeSingle();
@@ -505,7 +671,7 @@ router.post('/verify-otp', protect, async (req, res) => {
       .update({
         is_email_verified: true,
         email_verification_token: null,
-        email_verification_expire: null
+        email_verification_expire: null,
       })
       .eq('id', user.id)
       .select()
@@ -516,7 +682,7 @@ router.post('/verify-otp', protect, async (req, res) => {
     res.status(200).json({
       success: true,
       message: 'Email verified successfully!',
-      user: buildUserPayload(updatedUser)
+      user: buildUserPayload(updatedUser),
     });
   } catch (error) {
     console.error('Verify OTP error:', error);
@@ -527,44 +693,82 @@ router.post('/verify-otp', protect, async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 // POST /api/auth/resend-otp
 // ─────────────────────────────────────────────────────────────
-router.post('/resend-otp', protect, async (req, res) => {
+router.post('/resend-otp', async (req, res) => {
   try {
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const hashedOtp = crypto.createHash('sha256').update(otp).digest('hex');
+
+    // 1. Primary Flow (Approach 1): Pending registration
+    const pending = getPendingRegistration(req);
+    if (pending) {
+      const updatedPending = {
+        ...pending,
+        hashedOtp,
+        otpExpire: Date.now() + 15 * 60 * 1000,
+      };
+      setPendingRegistration(res, updatedPending);
+
+      const message = `Welcome to Cosen!\n\nYour new email verification code is: ${otp}\n\nThis code will expire in 15 minutes.`;
+
+      res.status(200).json({ success: true, message: 'A new OTP has been sent to your email.' });
+
+      sendEmail({
+        email: pending.email,
+        subject: 'Cosen Email Verification - New OTP Code',
+        message,
+      }).catch((err) => {
+        console.error('Background resend-otp email failed. OTP was:', otp, err.message);
+      });
+      return;
+    }
+
+    // 2. Fallback Flow: Legacy unverified user with cosen_token
+    const token = req.cookies?.cosen_token;
+    if (!token) {
+      return res.status(400).json({
+        success: false,
+        message: 'Verification session expired. Please sign up again.',
+      });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(token, process.env.JWT_SECRET);
+    } catch {
+      return res.status(401).json({ success: false, message: 'Session expired. Please sign up again.' });
+    }
+
     const { data: user } = await supabase
       .from('users')
       .select('id, email, is_email_verified')
-      .eq('id', req.user._id)
+      .eq('id', decoded.id)
       .single();
 
     if (!user || user.is_email_verified) {
       return res.status(400).json({ success: false, message: 'User already verified or not found.' });
     }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const hashedOtp = crypto.createHash('sha256').update(otp).digest('hex');
     const authExpire = new Date(Date.now() + 15 * 60 * 1000).toISOString();
 
     await supabase
       .from('users')
       .update({
         email_verification_token: hashedOtp,
-        email_verification_expire: authExpire
+        email_verification_expire: authExpire,
       })
       .eq('id', user.id);
 
     const message = `Welcome to Cosen!\n\nYour new email verification code is: ${otp}\n\nThis code will expire in 15 minutes.`;
 
-    // ✅ Send response immediately
     res.status(200).json({ success: true, message: 'A new OTP has been sent to your email.' });
 
-    // 🔥 Send email in background
     sendEmail({
       email: user.email,
       subject: 'Cosen Email Verification - New OTP Code',
-      message
+      message,
     }).catch((err) => {
       console.error('Background resend-otp email failed. OTP was:', otp, err.message);
     });
-
   } catch (error) {
     res.status(500).json({ success: false, message: 'Server error during OTP resend.' });
   }
@@ -672,6 +876,19 @@ router.post('/verify-phone-otp', protect, async (req, res) => {
     console.error('Verify Phone OTP error:', error);
     res.status(500).json({ success: false, message: 'Server error during phone verification.' });
   }
+});
+
+// ─────────────────────────────────────────────────────────────
+// GET /api/auth/socket-token — Short-lived signed ticket for Socket.io handshake
+// Works across cross-domain deployments (e.g. Vercel frontend ↔ Render API)
+// ─────────────────────────────────────────────────────────────
+router.get('/socket-token', protect, (req, res) => {
+  const socketToken = jwt.sign(
+    { id: req.user._id, purpose: 'socket' },
+    process.env.JWT_SECRET,
+    { expiresIn: '10m' }
+  );
+  res.status(200).json({ success: true, token: socketToken });
 });
 
 module.exports = router;

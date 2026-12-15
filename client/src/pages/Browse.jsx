@@ -44,20 +44,52 @@ const catColor = {
   'Food Friendship': '#FF6348', 'Photography': '#00B2FF', 'Playground': '#F59E0B', 'Other Talents': '#A855F7',
 };
 
+const FONT_STACK = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+
 // ── In-Grid Social Banners ─────────────────────────────────────
 const SOCIAL_BANNERS = [
   { url: '/social/whatsapp.png', link: 'https://whatsapp.com/channel/0029Va4dI6XKmCPJ1lc5Pa0L', alt: 'Cosen WhatsApp Channel' },
   { url: '/social/instagram.png', link: 'https://www.instagram.com/cosen.hub?igsh=YmpiOTh4aWlxMjg3', alt: 'Cosen Instagram Page' }
 ];
 
-// ── Gradient fallbacks when no banner is uploaded ──────────────
+// ── Editorial Campus Spotlight Fallbacks (when no custom banner is uploaded) ──
 const FALLBACK_BANNERS = [
-  { gradient: 'linear-gradient(135deg, #0F172A 0%, #1E3A5F 40%, #0EA5E9 100%)', label: 'Campus Services, Simplified' },
-  { gradient: 'linear-gradient(135deg, #1a0533 0%, #3b0764 50%, #7c3aed 100%)', label: 'Connect · Learn · Earn' },
-  { gradient: 'linear-gradient(135deg, #042f2e 0%, #065f46 50%, #10b981 100%)', label: 'Student Talent Marketplace' },
+  {
+    eyebrow: 'Verified Campus Marketplace',
+    title: 'Hire talented classmates & seniors in minutes.',
+    subtitle: 'From Python debugging and club logos to exam prep — every payment stays safe in Razorpay Escrow until delivery.',
+    ctaLabel: 'Explore Study & Tech',
+    ctaCategory: 'Tech & Coding',
+    accent: '#10B981',
+    bg: 'radial-gradient(circle at 85% 20%, rgba(16, 185, 129, 0.22) 0%, transparent 50%), radial-gradient(circle at 15% 85%, rgba(79, 70, 229, 0.20) 0%, transparent 55%), #090D16',
+  },
+  {
+    eyebrow: 'Food Friendship · Starting ₹10',
+    title: 'Craving homemade food right on campus?',
+    subtitle: 'Order fresh parathas, snacks, and home-cooked tiffins prepared by verified fellow students.',
+    ctaLabel: 'Browse Campus Food',
+    ctaCategory: 'Food Friendship',
+    accent: '#F59E0B',
+    bg: 'radial-gradient(circle at 82% 25%, rgba(245, 158, 11, 0.22) 0%, transparent 52%), radial-gradient(circle at 20% 80%, rgba(16, 185, 129, 0.14) 0%, transparent 55%), #090D16',
+  },
+  {
+    eyebrow: 'SendiYou & Playground 1v1',
+    title: 'Connect incognito or compete in campus matches.',
+    subtitle: 'Chat 100% anonymously on SendiYou until mutual reveal, or join competitive 1v1 Playground pools.',
+    ctaLabel: 'Open SendiYou',
+    ctaCategory: 'SendiYou',
+    accent: '#818CF8',
+    bg: 'radial-gradient(circle at 80% 20%, rgba(129, 140, 248, 0.25) 0%, transparent 52%), radial-gradient(circle at 18% 85%, rgba(236, 72, 153, 0.18) 0%, transparent 55%), #090D16',
+  },
 ];
 
+const QUICK_SEARCH_TAGS = ['Python', 'Logo Design', 'Tiffin', 'Calculus', 'Photography'];
+
 export default function Browse() {
+  const { user } = useAuthStore();
+  const canPostService =
+    user?.role === 'admin' ||
+    ((user?.role === 'both' || user?.role === 'seller') && user?.idCardStatus === 'approved');
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -71,50 +103,54 @@ export default function Browse() {
   const [usingMock, setUsingMock] = useState(false);
 
   // ── Hero banner state ──────────────────────────────────────────
-  const [banners, setBanners]         = useState([]);
-  const [bannerIdx, setBannerIdx]     = useState(0);
-  const [bannerFading, setBannerFading] = useState(false);
-  const bannerTimer = useRef(null);
+  const [banners, setBanners]           = useState([]);
+  const [bannerIdx, setBannerIdx]       = useState(0);
+  const [bannerPaused, setBannerPaused] = useState(false);
+  const touchStartX = useRef(null);
 
   const debounceTimer = useRef(null);
 
   // ── Load banners from API ──────────────────────────────────────
   useEffect(() => {
     api.get('/banners').then(r => {
-      if (r.data?.banners?.length) setBanners(r.data.banners);
+      if (r.data?.banners?.length) {
+        setBanners(r.data.banners);
+        setBannerIdx(0);
+      }
     }).catch(() => {});
   }, []);
 
-  // ── Auto-advance banner every 5s ──────────────────────────────
-  const totalSlides = banners.length || FALLBACK_BANNERS.length;
+  // ── Auto-advance banner smoothly every 5.5s (pauses on hover) ──
+  const slides = banners.length > 0 ? banners : FALLBACK_BANNERS;
+  const totalSlides = slides.length;
 
   const goToSlide = useCallback((idx) => {
-    setBannerFading(true);
-    setTimeout(() => {
-      setBannerIdx(idx);
-      setBannerFading(false);
-    }, 300);
-  }, []);
-
-  useEffect(() => {
-    bannerTimer.current = setInterval(() => {
-      setBannerIdx(prev => {
-        const next = (prev + 1) % totalSlides;
-        setBannerFading(true);
-        setTimeout(() => setBannerFading(false), 300);
-        return next;
-      });
-    }, 3000);
-    return () => clearInterval(bannerTimer.current);
+    setBannerIdx(((idx % totalSlides) + totalSlides) % totalSlides);
   }, [totalSlides]);
 
-  const prevSlide = () => {
-    clearInterval(bannerTimer.current);
-    goToSlide((bannerIdx - 1 + totalSlides) % totalSlides);
+  useEffect(() => {
+    if (totalSlides <= 1 || bannerPaused) return undefined;
+    const timer = setInterval(() => {
+      setBannerIdx(prev => (prev + 1) % totalSlides);
+    }, 5500);
+    return () => clearInterval(timer);
+  }, [totalSlides, bannerPaused]);
+
+  const prevSlide = () => goToSlide(bannerIdx - 1);
+  const nextSlide = () => goToSlide(bannerIdx + 1);
+
+  const handleTouchStart = (e) => {
+    touchStartX.current = e.touches?.[0]?.clientX ?? null;
   };
-  const nextSlide = () => {
-    clearInterval(bannerTimer.current);
-    goToSlide((bannerIdx + 1) % totalSlides);
+  const handleTouchEnd = (e) => {
+    if (touchStartX.current === null) return;
+    const endX = e.changedTouches?.[0]?.clientX ?? touchStartX.current;
+    const delta = touchStartX.current - endX;
+    if (Math.abs(delta) > 40) {
+      if (delta > 0) nextSlide();
+      else prevSlide();
+    }
+    touchStartX.current = null;
   };
 
   // ── Core fetch ──────────────────────────────────────────────────
@@ -188,141 +224,526 @@ export default function Browse() {
   };
   const getBg = (s) => s.avatarBg || catColor[s.category] || '#635BFF';
 
-  // ── Active banner ──────────────────────────────────────────────
-  const activeBanner = banners.length > 0 ? banners[bannerIdx] : FALLBACK_BANNERS[bannerIdx % FALLBACK_BANNERS.length];
+  const hasUploadedBanners = banners.length > 0;
 
   return (
-    <div className="min-h-screen bg-white pt-16">
+    <div
+      className="min-h-screen pt-16"
+      style={{
+        backgroundColor: '#FAFAFA',
+        fontFamily: FONT_STACK,
+        WebkitFontSmoothing: 'antialiased',
+      }}
+    >
+      {/* ── Editorial Search & Framed Hero Banner Showcase ────────── */}
+      <section style={{ backgroundColor: '#FFFFFF', borderBottom: '1px solid #E5E7EB' }}>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-5">
 
-      {/* ── Search bar — ABOVE the banner ──────────────────────── */}
-      <div className="bg-white border-b border-slate-100 px-4 py-3">
-        <div className="max-w-3xl mx-auto flex gap-2">
-          <div className="relative flex-1">
-            {loading && search
-              ? <Loader className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-stripe-purple animate-spin" />
-              : <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            }
-            <input
-              id="browse-search"
-              type="text"
-              className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-stripe-purple/20 focus:border-stripe-purple transition-all"
-              placeholder="Search for a service…"
-              value={searchVal}
-              onChange={e => setSearchVal(e.target.value)}
-            />
-            {searchVal && (
-              <button onClick={clearSearch} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
-                <X className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => fetchServices(search, category, sort)}
-            className="px-4 py-2.5 rounded-xl bg-stripe-purple text-white font-semibold text-sm shadow-sm hover:bg-stripe-purple/90 transition-colors flex items-center gap-1.5"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" /> Search
-          </button>
-        </div>
-      </div>
-
-      {/* ── Hero Banner Slider — CLEAN, fully visible ────────────── */}
-      <div className="relative w-full overflow-hidden bg-slate-900" style={{ aspectRatio: '3780/1819', maxHeight: '52vh', minHeight: '180px' }}>
-        {/* Banner image / gradient */}
-        <div
-          className="absolute inset-0 w-full h-full transition-opacity duration-500"
-          style={{ opacity: bannerFading ? 0 : 1 }}
-        >
-          {activeBanner?.url ? (
-            <img
-              src={activeBanner.url}
-              alt={activeBanner.label || 'Banner'}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="w-full h-full" style={{ background: activeBanner?.gradient }} />
-          )}
-        </div>
-
-        {/* Prev / Next arrows */}
-        {totalSlides > 1 && (
-          <>
-            <button
-              onClick={prevSlide}
-              className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 text-white flex items-center justify-center transition-all backdrop-blur-sm z-10"
+          {/* Pill Search Bar + Quick Discovery Chips */}
+          <div className="flex flex-col md:flex-row md:items-center gap-3 mb-5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setSearch(searchVal.trim());
+                fetchServices(searchVal.trim(), category, sort);
+              }}
+              className="relative flex-1 max-w-2xl"
             >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <button
-              onClick={nextSlide}
-              className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 text-white flex items-center justify-center transition-all backdrop-blur-sm z-10"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-          </>
-        )}
-
-        {/* Dot indicators */}
-        {totalSlides > 1 && (
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-1.5 z-10">
-            {Array.from({ length: totalSlides }).map((_, i) => (
-              <button
-                key={i}
-                onClick={() => { clearInterval(bannerTimer.current); goToSlide(i); }}
-                className="rounded-full transition-all duration-300"
+              {loading && search ? (
+                <Loader
+                  className="animate-spin"
+                  style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', width: 17, height: 17, color: '#111827' }}
+                />
+              ) : (
+                <Search
+                  style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', width: 17, height: 17, color: '#6B7280', pointerEvents: 'none' }}
+                />
+              )}
+              <input
+                id="browse-search"
+                type="text"
+                placeholder="Search tutoring, coding, club design, homemade tiffin…"
+                value={searchVal}
+                onChange={(e) => setSearchVal(e.target.value)}
                 style={{
-                  width: i === bannerIdx ? '20px' : '6px',
-                  height: '6px',
-                  background: i === bannerIdx ? '#fff' : 'rgba(255,255,255,0.45)',
+                  width: '100%',
+                  height: '46px',
+                  paddingLeft: '44px',
+                  paddingRight: searchVal ? '118px' : '92px',
+                  borderRadius: '999px',
+                  border: '1px solid #D1D5DB',
+                  backgroundColor: '#FAFAFA',
+                  color: '#111827',
+                  fontFamily: FONT_STACK,
+                  fontSize: '14.5px',
+                  outline: 'none',
+                  transition: 'border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease',
+                }}
+                onFocus={(e) => {
+                  e.currentTarget.style.backgroundColor = '#FFFFFF';
+                  e.currentTarget.style.borderColor = '#111827';
+                  e.currentTarget.style.boxShadow = '0 0 0 3px rgba(17,24,39,0.06)';
+                }}
+                onBlur={(e) => {
+                  e.currentTarget.style.backgroundColor = '#FAFAFA';
+                  e.currentTarget.style.borderColor = '#D1D5DB';
+                  e.currentTarget.style.boxShadow = 'none';
                 }}
               />
-            ))}
-          </div>
-        )}
-      </div>
+              {searchVal && (
+                <button
+                  type="button"
+                  onClick={clearSearch}
+                  aria-label="Clear search"
+                  style={{
+                    position: 'absolute',
+                    right: '90px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    width: 24,
+                    height: 24,
+                    borderRadius: '50%',
+                    border: 'none',
+                    backgroundColor: '#E5E7EB',
+                    color: '#374151',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <X style={{ width: 13, height: 13 }} />
+                </button>
+              )}
+              <button
+                type="submit"
+                style={{
+                  position: 'absolute',
+                  right: '5px',
+                  top: '5px',
+                  height: '36px',
+                  padding: '0 18px',
+                  borderRadius: '999px',
+                  border: 'none',
+                  backgroundColor: '#111827',
+                  color: '#FFFFFF',
+                  fontFamily: FONT_STACK,
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Search
+              </button>
+            </form>
 
-      {/* ── Category icon pills — BELOW the banner ───────────────── */}
-      <div className="bg-white border-b border-slate-100 px-4 py-3">
-        <div className="max-w-7xl mx-auto flex items-center gap-2 flex-wrap justify-center">
-          {CATS.map(cat => (
-            <button
-              key={cat}
-              id={`browse-cat-${cat.toLowerCase().replace(/\s+/g, '-')}`}
-              onClick={() => handleCategoryChange(cat)}
-              title={cat}
-              className="w-10 h-10 rounded-full text-lg flex items-center justify-center transition-all duration-200 hover:scale-110"
+            {/* Zero-Typing Quick Tags (Google Search Psychology) */}
+            <div className="hidden lg:flex items-center gap-1.5 flex-wrap">
+              <span style={{ fontSize: '12px', color: '#6B7280', fontWeight: 500, marginRight: '2px' }}>
+                Popular:
+              </span>
+              {QUICK_SEARCH_TAGS.map((tag) => {
+                const isTagActive = search.toLowerCase() === tag.toLowerCase();
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => {
+                      if (isTagActive) {
+                        clearSearch();
+                      } else {
+                        setSearchVal(tag);
+                        setSearch(tag);
+                      }
+                    }}
+                    style={{
+                      fontFamily: FONT_STACK,
+                      fontSize: '12px',
+                      fontWeight: 500,
+                      padding: '5px 11px',
+                      borderRadius: '999px',
+                      border: isTagActive ? '1px solid #111827' : '1px solid #E5E7EB',
+                      backgroundColor: isTagActive ? '#111827' : '#FFFFFF',
+                      color: isTagActive ? '#FFFFFF' : '#4B5563',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* ── Framed Rounded Hero Banner Carousel (Zero Black Blink) ── */}
+          <div
+            className="group relative w-full overflow-hidden select-none"
+            onMouseEnter={() => setBannerPaused(true)}
+            onMouseLeave={() => setBannerPaused(false)}
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+            style={{
+              borderRadius: '22px',
+              backgroundColor: '#090D16',
+              border: '1px solid rgba(17, 24, 39, 0.08)',
+              boxShadow: '0 2px 6px rgba(0,0,0,0.04), 0 20px 44px -16px rgba(17,24,39,0.14)',
+              ...(hasUploadedBanners
+                ? { aspectRatio: '3780 / 1819', maxHeight: '440px', minHeight: '176px' }
+                : { minHeight: '236px' }),
+            }}
+          >
+            {/* GPU-Accelerated Horizontal Slide Track */}
+            <div
               style={{
-                background: category === cat
-                  ? (catColor[cat] || '#635BFF')
-                  : '#F1F5F9',
-                border: category === cat
-                  ? `2px solid ${catColor[cat] || '#635BFF'}`
-                  : '2px solid transparent',
-                boxShadow: category === cat
-                  ? `0 4px 12px ${(catColor[cat] || '#635BFF')}40`
-                  : 'none',
-                transform: category === cat ? 'scale(1.15)' : '',
-                color: category === cat ? '#fff' : 'inherit',
+                display: 'flex',
+                width: '100%',
+                height: hasUploadedBanners ? '100%' : 'auto',
+                transform: `translate3d(-${bannerIdx * 100}%, 0, 0)`,
+                transition: 'transform 620ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
-              {catIcon[cat] || '•'}
-            </button>
-          ))}
+              {slides.map((slide, i) => (
+                <div
+                  key={slide.id || i}
+                  style={{
+                    minWidth: '100%',
+                    width: '100%',
+                    height: hasUploadedBanners ? '100%' : 'auto',
+                    position: 'relative',
+                    flexShrink: 0,
+                  }}
+                >
+                  {slide.url ? (
+                    <>
+                      <img
+                        src={slide.url}
+                        alt={slide.label || 'Campus spotlight'}
+                        className="w-full h-full object-cover block"
+                        draggable={false}
+                      />
+                      {/* Subtle bottom vignette so controls & caption stay readable */}
+                      <div
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          background:
+                            'linear-gradient(180deg, rgba(9,13,22,0) 62%, rgba(9,13,22,0.48) 100%)',
+                          pointerEvents: 'none',
+                        }}
+                      />
+                      {slide.label && (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            left: '20px',
+                            bottom: '18px',
+                            padding: '6px 14px',
+                            borderRadius: '999px',
+                            backgroundColor: 'rgba(9, 13, 22, 0.62)',
+                            backdropFilter: 'blur(12px)',
+                            border: '1px solid rgba(255,255,255,0.16)',
+                            color: '#FFFFFF',
+                            fontSize: '12.5px',
+                            fontWeight: 600,
+                            maxWidth: 'calc(100% - 140px)',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {slide.label}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    /* Rich Editorial Spotlight Slide when no admin image is uploaded */
+                    <div
+                      style={{
+                        background: slide.bg,
+                        minHeight: '236px',
+                        padding: 'clamp(24px, 4vw, 40px) clamp(22px, 4.5vw, 48px)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'center',
+                        position: 'relative',
+                      }}
+                    >
+                      <div style={{ maxWidth: '620px' }}>
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '4px 12px',
+                            borderRadius: '999px',
+                            backgroundColor: 'rgba(255,255,255,0.08)',
+                            border: '1px solid rgba(255,255,255,0.14)',
+                            color: '#FFFFFF',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            marginBottom: '14px',
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: '50%',
+                              backgroundColor: slide.accent,
+                            }}
+                          />
+                          {slide.eyebrow}
+                        </span>
+
+                        <h2
+                          style={{
+                            fontFamily: FONT_STACK,
+                            fontSize: 'clamp(1.35rem, 2.8vw, 2.1rem)',
+                            fontWeight: 700,
+                            color: '#FFFFFF',
+                            letterSpacing: '-0.03em',
+                            lineHeight: 1.15,
+                            margin: '0 0 10px 0',
+                          }}
+                        >
+                          {slide.title}
+                        </h2>
+
+                        <p
+                          style={{
+                            fontFamily: FONT_STACK,
+                            fontSize: 'clamp(0.85rem, 1.4vw, 0.95rem)',
+                            color: 'rgba(255,255,255,0.72)',
+                            lineHeight: 1.55,
+                            margin: '0 0 20px 0',
+                            maxWidth: '540px',
+                          }}
+                        >
+                          {slide.subtitle}
+                        </p>
+
+                        <button
+                          type="button"
+                          onClick={() => handleCategoryChange(slide.ctaCategory)}
+                          style={{
+                            fontFamily: FONT_STACK,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            height: '38px',
+                            padding: '0 18px',
+                            borderRadius: '999px',
+                            border: 'none',
+                            backgroundColor: '#FFFFFF',
+                            color: '#111827',
+                            fontSize: '13.5px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {slide.ctaLabel} <ChevronRight style={{ width: 15, height: 15 }} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Slide Counter Pill (Top-Right) */}
+            {totalSlides > 1 && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: '14px',
+                  right: '14px',
+                  zIndex: 10,
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  backgroundColor: 'rgba(9, 13, 22, 0.52)',
+                  backdropFilter: 'blur(10px)',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  color: 'rgba(255,255,255,0.92)',
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {bannerIdx + 1} / {totalSlides}
+              </div>
+            )}
+
+            {/* Glass Prev / Next Controls (Subtle on desktop hover, clean tap targets) */}
+            {totalSlides > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={prevSlide}
+                  aria-label="Previous banner"
+                  className="opacity-90 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-200"
+                  style={{
+                    position: 'absolute',
+                    left: '14px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    zIndex: 10,
+                    width: '38px',
+                    height: '38px',
+                    borderRadius: '50%',
+                    border: '1px solid rgba(255,255,255,0.22)',
+                    backgroundColor: 'rgba(9, 13, 22, 0.48)',
+                    backdropFilter: 'blur(10px)',
+                    color: '#FFFFFF',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <ChevronLeft style={{ width: 18, height: 18 }} />
+                </button>
+                <button
+                  type="button"
+                  onClick={nextSlide}
+                  aria-label="Next banner"
+                  className="opacity-90 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-200"
+                  style={{
+                    position: 'absolute',
+                    right: '14px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    zIndex: 10,
+                    width: '38px',
+                    height: '38px',
+                    borderRadius: '50%',
+                    border: '1px solid rgba(255,255,255,0.22)',
+                    backgroundColor: 'rgba(9, 13, 22, 0.48)',
+                    backdropFilter: 'blur(10px)',
+                    color: '#FFFFFF',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <ChevronRight style={{ width: 18, height: 18 }} />
+                </button>
+              </>
+            )}
+
+            {/* Story-Style Progress Pill Indicators (Bottom-Right) */}
+            {totalSlides > 1 && (
+              <div
+                style={{
+                  position: 'absolute',
+                  right: '18px',
+                  bottom: '16px',
+                  zIndex: 10,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 10px',
+                  borderRadius: '999px',
+                  backgroundColor: 'rgba(9, 13, 22, 0.45)',
+                  backdropFilter: 'blur(10px)',
+                  border: '1px solid rgba(255,255,255,0.12)',
+                }}
+              >
+                {slides.map((_, i) => {
+                  const isActive = i === bannerIdx;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      aria-label={`Go to slide ${i + 1}`}
+                      onClick={() => goToSlide(i)}
+                      style={{
+                        width: isActive ? '24px' : '7px',
+                        height: '7px',
+                        borderRadius: '999px',
+                        border: 'none',
+                        padding: 0,
+                        cursor: 'pointer',
+                        backgroundColor: isActive ? '#FFFFFF' : 'rgba(255,255,255,0.38)',
+                        transition: 'all 0.25s ease',
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* ── Labeled Category Filter Strip (Clean Horizontal Scroll) ── */}
+          <div
+            className="flex items-center gap-2 overflow-x-auto pt-4 pb-1"
+            style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+          >
+            {CATS.map((cat) => {
+              const isSelected = category === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  id={`browse-cat-${cat.toLowerCase().replace(/\s+/g, '-')}`}
+                  onClick={() => handleCategoryChange(cat)}
+                  style={{
+                    fontFamily: FONT_STACK,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '7px',
+                    padding: '8px 15px',
+                    borderRadius: '999px',
+                    fontSize: '13px',
+                    fontWeight: isSelected ? 600 : 500,
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    border: isSelected ? '1.5px solid #111827' : '1px solid #E5E7EB',
+                    backgroundColor: isSelected ? '#111827' : '#FFFFFF',
+                    color: isSelected ? '#FFFFFF' : '#374151',
+                    transition: 'all 0.15s ease',
+                    flexShrink: 0,
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', transform: 'scale(0.82)' }}>
+                    {catIcon[cat]}
+                  </span>
+                  <span>{cat}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* ── Results ── */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        <div className="flex items-center justify-between mb-6">
-          <p className="text-sm text-stripe-muted">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+          <p style={{ fontSize: '14px', color: '#6B7280', margin: 0 }}>
             {loading
-              ? 'Searching…'
+              ? 'Searching campus listings…'
               : <>
-                  <span className="font-semibold text-stripe-slate">{total}</span> service{total !== 1 ? 's' : ''} found
-                  {usingMock && <span className="ml-2 text-xs text-amber-500 font-medium">(demo data)</span>}
+                  <span style={{ fontWeight: 700, color: '#111827', fontVariantNumeric: 'tabular-nums' }}>{total}</span>{' '}
+                  service{total !== 1 ? 's' : ''} available
+                  {usingMock && <span style={{ marginLeft: '8px', fontSize: '12px', color: '#D97706', fontWeight: 500 }}>(demo preview)</span>}
                   {category !== 'All' && (
-                    <span className="ml-2 inline-flex items-center gap-1 text-xs font-semibold" style={{ color: catColor[category] || '#635BFF' }}>
-                      {catIcon[category]} {category}
+                    <span
+                      style={{
+                        marginLeft: '10px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '2px 10px',
+                        borderRadius: '999px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid #E5E7EB',
+                        color: '#111827',
+                      }}
+                    >
+                      {category}
                     </span>
                   )}
                 </>
@@ -330,12 +751,23 @@ export default function Browse() {
           </p>
           <select
             id="browse-sort"
-            className="stripe-input w-auto text-sm cursor-pointer font-semibold"
             value={sort}
             onChange={e => setSort(e.target.value)}
-            style={{ width: 'auto', padding: '0.4rem 0.75rem', color: sort === 'rating' ? '#635BFF' : '#425466', background: '#F6F9FC' }}
+            style={{
+              fontFamily: FONT_STACK,
+              height: '38px',
+              padding: '0 14px',
+              borderRadius: '999px',
+              border: '1px solid #D1D5DB',
+              backgroundColor: '#FFFFFF',
+              color: '#111827',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              outline: 'none',
+            }}
           >
-            <option value="rating">⭐ Top Rated First</option>
+            <option value="rating">Top Rated First</option>
             <option value="price_asc">Price: Low to High</option>
             <option value="price_desc">Price: High to Low</option>
             <option value="-createdAt">Newest First</option>
@@ -391,9 +823,15 @@ export default function Browse() {
                   Clear search
                 </button>
               )}
-              <Link to="/services/new" className="btn-primary">
-                Post a Service
-              </Link>
+              {canPostService ? (
+                <Link to="/services/new" className="btn-primary">
+                  Post a Service
+                </Link>
+              ) : (
+                <Link to="/seller-verification" className="btn-primary">
+                  Become a Verified Seller
+                </Link>
+              )}
             </div>
           </div>
         ) : (
@@ -514,7 +952,9 @@ export default function Browse() {
                     <div className="flex items-center gap-3">
                       <span className="flex items-center gap-1 text-xs text-stripe-muted">
                         <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                        <span className="font-semibold text-stripe-slate">{s.rating?.toFixed(1) || '5.0'}</span>
+                        <span className="font-semibold text-stripe-slate">
+                          {s.reviewCount > 0 && Number(s.rating) > 0 ? Number(s.rating).toFixed(1) : 'New'}
+                        </span>
                       </span>
                       <span className="flex items-center gap-1 text-xs text-stripe-muted">
                         <ShoppingBag className="h-3.5 w-3.5" />

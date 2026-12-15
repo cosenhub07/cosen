@@ -1,7 +1,24 @@
+const jwt = require('jsonwebtoken');
 const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/auth');
 const { supabase } = require('../config/db');
+
+const ARCHIVED_TAG = '__removed_by_seller__';
+
+const getOptionalUserId = (req) => {
+  try {
+    let token = req.cookies?.cosen_token;
+    if (!token && req.headers.authorization?.startsWith('Bearer ')) {
+      token = req.headers.authorization.split(' ')[1];
+    }
+    if (!token) return null;
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    return decoded?.id ? String(decoded.id) : null;
+  } catch {
+    return null;
+  }
+};
 
 // ── Helpers ──────────────────────────────────────────────────
 
@@ -46,6 +63,7 @@ const mapService = (row) => {
     subCategory: svc.sub_category || '',
     isNegotiable: !!svc.is_negotiable,
     isActive: svc.is_active,
+    tags: Array.isArray(svc.tags) ? svc.tags.filter((t) => t !== ARCHIVED_TAG) : [],
     reviewCount: svc.review_count,
     coverImageUrl: svc.cover_image_url || '',
     portfolioImages: svc.portfolio_images || [],
@@ -85,7 +103,7 @@ router.get('/', async (req, res) => {
 
     if (sort === 'price_asc') query = query.order('price', { ascending: true });
     else if (sort === 'price_desc') query = query.order('price', { ascending: false });
-    else if (sort === 'rating') query = query.order('rating', { ascending: false });
+    else if (sort === 'rating') query = query.order('rating', { ascending: false }).order('review_count', { ascending: false });
     else query = query.order('created_at', { ascending: false });
 
     query = query.range(skip, skip + Number(limit) - 1);
@@ -107,6 +125,19 @@ router.get('/', async (req, res) => {
       return m;
     });
 
+    // Weighted Bayesian Top-Rated ranking so proven 4.9★ (30 reviews) outranks 5.0★ (1 review)
+    if (sort === 'rating') {
+      const mPrior = 3;
+      const cMean = 4.2;
+      const weightedScore = (item) => {
+        const v = Number(item.reviewCount || 0);
+        const r = Number(item.rating || 0);
+        if (v === 0 || r === 0) return 0;
+        return (v / (v + mPrior)) * r + (mPrior / (v + mPrior)) * cMean;
+      };
+      mapped.sort((a, b) => weightedScore(b) - weightedScore(a));
+    }
+
     res.status(200).json({
       success: true,
       total: count,
@@ -121,7 +152,7 @@ router.get('/', async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────
-// GET /api/services/me — services by current user (protected)
+// GET /api/services/me — services by current user (includes Active + Paused, excludes Removed)
 // ─────────────────────────────────────────────────────────────
 router.get('/me', protect, async (req, res) => {
   try {
@@ -129,14 +160,15 @@ router.get('/me', protect, async (req, res) => {
       .from('services')
       .select('*, seller:users!seller_id(id, name, avatar_url, avatar_public_id, department, rating)')
       .eq('seller_id', req.user._id)
-      .eq('is_active', true)
       .order('created_at', { ascending: false });
 
     if (error) throw error;
 
     const now = new Date();
-    const filtered = services.filter(svc => {
+    const filtered = (services || []).filter(svc => {
+      if (Array.isArray(svc.tags) && svc.tags.includes(ARCHIVED_TAG)) return false;
       if (svc.category === 'SendiYou') {
+        if (!svc.is_active) return false;
         if (svc.accepted_by_id) return false;
         if (svc.expires_at && new Date(svc.expires_at) < now) return false;
       }
@@ -166,17 +198,21 @@ router.get('/user/:userId', async (req, res) => {
 
     const { data: services, error } = await query;
     if (error) throw error;
-    res.status(200).json({ success: true, services: services.map(mapService) });
+    const visible = (services || []).filter(
+      (s) => !(Array.isArray(s.tags) && s.tags.includes(ARCHIVED_TAG))
+    );
+    res.status(200).json({ success: true, services: visible.map(mapService) });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Server error' });
   }
 });
 
 // ─────────────────────────────────────────────────────────────
-// GET /api/services/:id — single service detail (public)
+// GET /api/services/:id — single service detail (public, or owner if paused)
 // ─────────────────────────────────────────────────────────────
 router.get('/:id', async (req, res) => {
   try {
+    const viewerId = getOptionalUserId(req);
     const { data: service, error } = await supabase
       .from('services')
       .select('*, seller:users!seller_id(id, name, avatar_url, avatar_public_id, department, year_of_study, bio, rating, review_count, created_at)')
@@ -184,7 +220,10 @@ router.get('/:id', async (req, res) => {
       .maybeSingle();
 
     if (error) throw error;
-    if (!service || !service.is_active) {
+    const isRemoved = Array.isArray(service?.tags) && service.tags.includes(ARCHIVED_TAG);
+    const isOwner = Boolean(viewerId && service && service.seller_id === viewerId);
+
+    if (!service || isRemoved || (!service.is_active && !isOwner)) {
       return res.status(404).json({ success: false, message: 'Service not found' });
     }
 
@@ -195,12 +234,31 @@ router.get('/:id', async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────
-// POST /api/services — create a new service (protected)
+// POST /api/services — create a new service (protected + Verified Seller only)
 // ─────────────────────────────────────────────────────────────
 router.post('/', protect, async (req, res) => {
   try {
     if (!req.user.is_onboarding_complete) {
       return res.status(403).json({ success: false, message: 'You must complete your profile onboarding before posting a service.' });
+    }
+
+    const isAdmin = req.user.role === 'admin';
+    const isSellerRole = req.user.role === 'both' || req.user.role === 'seller';
+    const isIdApproved = req.user.id_card_status === 'approved';
+
+    if (!isAdmin && (!isSellerRole || !isIdApproved)) {
+      const statusMsg =
+        req.user.id_card_status === 'pending'
+          ? 'Your seller verification is currently under Admin review. You will unlock service posting as soon as it is approved.'
+          : req.user.id_card_status === 'rejected'
+            ? 'Your seller verification was rejected. Please update your details and re-upload your Student ID card for Admin approval.'
+            : 'Seller verification required. Submit your seller details and Student ID card for Admin approval before posting a service.';
+      return res.status(403).json({
+        success: false,
+        code: 'SELLER_VERIFICATION_REQUIRED',
+        idCardStatus: req.user.id_card_status || 'unsubmitted',
+        message: statusMsg,
+      });
     }
 
     const { title, description, category, subCategory, isNegotiable, price, deliveryDays, tags, coverImageUrl, portfolioImages,
@@ -209,10 +267,6 @@ router.post('/', protect, async (req, res) => {
     } = req.body;
 
     const isSendiYou = category === 'SendiYou';
-
-    if (req.user.role === 'student' && !isSendiYou) {
-      return res.status(403).json({ success: false, message: 'You must upgrade to a seller account to post this service.' });
-    }
 
     if (!title || !description || !category) {
       return res.status(400).json({ success: false, message: 'All required fields must be provided' });
@@ -305,29 +359,103 @@ router.put('/:id', protect, async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────
-// DELETE /api/services/:id — soft-delete own service (protected)
+// PATCH /api/services/:id/toggle-active — pause or resume own service
+// ─────────────────────────────────────────────────────────────
+router.patch('/:id/toggle-active', protect, async (req, res) => {
+  try {
+    const { data: service, error: fetchErr } = await supabase
+      .from('services')
+      .select('id, seller_id, is_active, tags')
+      .eq('id', req.params.id)
+      .maybeSingle();
+
+    if (fetchErr || !service || (Array.isArray(service.tags) && service.tags.includes(ARCHIVED_TAG))) {
+      return res.status(404).json({ success: false, message: 'Service not found' });
+    }
+    if (service.seller_id !== req.user._id && req.user.role !== 'admin') {
+      return res.status(403).json({ success: false, message: 'You can only manage your own services' });
+    }
+
+    const nextActive = !service.is_active;
+    const { data: updated, error } = await supabase
+      .from('services')
+      .update({ is_active: nextActive })
+      .eq('id', req.params.id)
+      .select('*, seller:users!seller_id(id, name, avatar_url, avatar_public_id, department, year_of_study, bio, rating, review_count, created_at)')
+      .single();
+
+    if (error) throw error;
+    res.status(200).json({
+      success: true,
+      service: mapService(updated),
+      message: nextActive
+        ? 'Service resumed and visible on campus!'
+        : 'Service paused and hidden from Browse.',
+    });
+  } catch (error) {
+    console.error('Toggle service error:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────
+// DELETE /api/services/:id — remove own service from platform (Escrow-safe)
 // ─────────────────────────────────────────────────────────────
 router.delete('/:id', protect, async (req, res) => {
   try {
     const { data: service, error: fetchErr } = await supabase
       .from('services')
-      .select('id, seller_id')
+      .select('id, seller_id, tags')
       .eq('id', req.params.id)
       .maybeSingle();
 
-    if (fetchErr || !service) return res.status(404).json({ success: false, message: 'Service not found' });
-    if (service.seller_id !== req.user._id)
-      return res.status(403).json({ success: false, message: 'You can only delete your own services' });
+    if (fetchErr || !service) {
+      return res.status(404).json({ success: false, message: 'Service not found' });
+    }
+    if (service.seller_id !== req.user._id && req.user.role !== 'admin') {
+      return res.status(403).json({ success: false, message: 'You can only remove your own services' });
+    }
 
-    const { error } = await supabase
-      .from('services')
-      .update({ is_active: false })
-      .eq('id', req.params.id);
+    // Check orders referencing this service
+    const { data: linkedOrders, error: ordErr } = await supabase
+      .from('orders')
+      .select('id, status')
+      .eq('service_id', req.params.id);
 
-    if (error) throw error;
-    res.status(200).json({ success: true, message: 'Service removed successfully' });
+    if (ordErr) throw ordErr;
+
+    const activeStatuses = ['pending', 'pending_negotiation', 'inProgress', 'delivered', 'disputed'];
+    const activeOrders = (linkedOrders || []).filter((o) => activeStatuses.includes(o.status));
+
+    if (activeOrders.length > 0) {
+      return res.status(400).json({
+        success: false,
+        code: 'ACTIVE_ORDERS_EXIST',
+        message: `Cannot remove this service while ${activeOrders.length} active order${activeOrders.length > 1 ? 's are' : ' is'} in progress. Complete active orders first, or Pause the listing to stop new orders.`,
+      });
+    }
+
+    if (!linkedOrders || linkedOrders.length === 0) {
+      // Zero orders ever placed -> Hard delete row cleanly from Supabase
+      const { error: hardDelErr } = await supabase
+        .from('services')
+        .delete()
+        .eq('id', req.params.id);
+      if (hardDelErr) throw hardDelErr;
+    } else {
+      // Past completed/cancelled orders exist -> Preserve historical order receipts while removing permanently from platform
+      const nextTags = Array.from(new Set([...(service.tags || []), ARCHIVED_TAG]));
+      const { error: archiveErr } = await supabase
+        .from('services')
+        .update({ is_active: false, tags: nextTags })
+        .eq('id', req.params.id);
+      if (archiveErr) throw archiveErr;
+    }
+
+    res.status(200).json({ success: true, message: 'Service permanently removed from Cosen.' });
   } catch (error) {
-    res.status(500).json({ success: false, message: 'Server error' });
+    console.error('Delete service error:', error);
+    res.status(500).json({ success: false, message: 'Server error removing service' });
   }
 });
 

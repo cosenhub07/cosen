@@ -9,6 +9,7 @@ const { connectDB } = require('./config/db');
 connectDB();
 
 const app = express();
+app.set('trust proxy', 1);
 
 // ── Allowed Origins ──────────────────────────────────────────
 const allowedOrigins = [
@@ -20,6 +21,7 @@ const allowedOrigins = [
   'https://cosen.online',
   'https://www.cosen.online',
   'https://api.cosen.online',
+  'https://cosen.vercel.app',
 ];
 
 // Support a comma-separated CLIENT_URL env variable for extra origins
@@ -106,125 +108,200 @@ const io = new Server(server, {
 
 app.set('io', io);
 
-// ── Socket.io Connection ────────────────────────────────────
+// ── Zero-Trust Socket.io Authentication & Room Engine ────────
+const jwt = require('jsonwebtoken');
 const { supabase } = require('./config/db');
+
+const extractSocketJwt = (socket) => {
+  if (socket.handshake?.auth?.token) {
+    return String(socket.handshake.auth.token);
+  }
+  const rawCookie = socket.handshake?.headers?.cookie || '';
+  const match = rawCookie.match(/(?:^|;\s*)cosen_token=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
+};
 
 // Track online users: userId → Set of socketIds
 const onlineUsers = new Map();
 
+io.use(async (socket, next) => {
+  try {
+    const token = extractSocketJwt(socket);
+    if (!token) {
+      return next(new Error('AUTH_REQUIRED'));
+    }
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    if (!decoded?.id) {
+      return next(new Error('INVALID_TOKEN'));
+    }
+
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('id, is_suspended')
+      .eq('id', decoded.id)
+      .maybeSingle();
+
+    if (error || !user) {
+      return next(new Error('USER_NOT_FOUND'));
+    }
+    if (user.is_suspended) {
+      return next(new Error('ACCOUNT_SUSPENDED'));
+    }
+
+    socket.userId = String(user.id);
+    return next();
+  } catch {
+    return next(new Error('AUTH_FAILED'));
+  }
+});
+
 io.on('connection', (socket) => {
-  console.log('🔗 Client connected:', socket.id);
+  const userId = socket.userId;
 
-  // ── User Presence ───────────────────────────────────
-  socket.on('register_user', (rawUserId) => {
-    if (!rawUserId) return;
-    const userId = String(rawUserId).trim();
-    if (!userId || userId === 'undefined' || userId === 'null') return;
-    socket.userId = userId;
-    if (!onlineUsers.has(userId)) {
-      onlineUsers.set(userId, new Set());
-    }
-    onlineUsers.get(userId).add(socket.id);
-    // Broadcast to all clients that this user is now online
+  // Join personal push room so inbox & unread counts update live across all tabs
+  socket.join(`user:${userId}`);
+
+  // Register presence using strictly verified server identity
+  if (!onlineUsers.has(userId)) {
+    onlineUsers.set(userId, new Set());
+  }
+  const wasOffline = onlineUsers.get(userId).size === 0;
+  onlineUsers.get(userId).add(socket.id);
+  if (wasOffline) {
     io.emit('user_online', userId);
-    console.log(`👤 User online: ${userId} (${onlineUsers.get(userId).size} connections)`);
+  }
+
+  // Backward-compatible presence hook (never trusts client-supplied userId)
+  socket.on('register_user', () => {
+    socket.emit('online_users_list', Array.from(onlineUsers.keys()));
   });
 
-  // Let clients request the current set of online users
   socket.on('get_online_users', () => {
-    const ids = Array.from(onlineUsers.keys());
-    socket.emit('online_users_list', ids);
+    socket.emit('online_users_list', Array.from(onlineUsers.keys()));
   });
 
-  // Join a private order room
-  socket.on('join_order', (orderId) => {
-    socket.join(orderId);
-    console.log(`User joined order room: ${orderId}`);
-  });
-
-  // Client sends a message → persist to DB → broadcast full object to room
-  socket.on('send_message', async ({ orderId, senderId, content }) => {
-    if (!orderId || !senderId || !content?.trim()) return;
+  // ── Authorized Order / SendiYou Room Join ───────────────────
+  socket.on('join_order', async (orderId) => {
+    if (!orderId || typeof orderId !== 'string') return;
     try {
-      const { data: msg, error } = await supabase
-        .from('messages')
-        .insert({ order_id: orderId, sender_id: senderId, content: content.trim() })
-        .select('*, sender:users!sender_id(id, name, avatar_url, avatar_public_id)')
-        .single();
+      const { data: order } = await supabase
+        .from('orders')
+        .select('id, buyer_id, seller_id, buyer_ids')
+        .eq('id', orderId)
+        .maybeSingle();
 
-      if (error) { console.error('Socket message save error:', error); return; }
+      if (!order) return;
+      const isAuthorized =
+        order.buyer_id === userId ||
+        order.seller_id === userId ||
+        (Array.isArray(order.buyer_ids) && order.buyer_ids.includes(userId));
 
-      const mapped = {
-        ...msg,
-        _id: msg.id,
-        orderId: msg.order_id,
-        senderId: msg.sender_id,
-        createdAt: msg.created_at,
-        sender: msg.sender ? {
-          _id: msg.sender.id,
-          name: msg.sender.name,
-          avatar: { url: msg.sender.avatar_url || '' },
-        } : { _id: senderId, name: 'You' },
-      };
-
-      // Emit to everyone in the room (including sender)
-      io.to(orderId).emit('receive_message', mapped);
+      if (!isAuthorized) return;
+      socket.join(orderId);
     } catch (err) {
-      console.error('Socket send_message error:', err);
+      console.error('[Socket] join_order auth error:', err.message);
     }
   });
 
-  // ── Direct Message rooms ────────────────────────────
-  socket.on('join_dm', (conversationId) => {
-    socket.join(`dm_${conversationId}`);
+  socket.on('leave_order', (orderId) => {
+    if (orderId && typeof orderId === 'string') {
+      socket.leave(orderId);
+    }
   });
 
-  socket.on('send_dm', async ({ conversationId, senderId, content }) => {
-    if (!conversationId || !senderId || !content?.trim()) return;
+  // ── Authorized Direct Message Room Join ─────────────────────
+  socket.on('join_dm', async (conversationId) => {
+    if (!conversationId || typeof conversationId !== 'string') return;
     try {
-      const { data: msg, error } = await supabase
-        .from('direct_messages')
-        .insert({ conversation_id: conversationId, sender_id: senderId, content: content.trim() })
-        .select('*, sender:users!sender_id(id, name, avatar_url)')
-        .single();
-
-      if (error) { console.error('DM save error:', error); return; }
-
-      // Update conversation preview
-      await supabase
+      const { data: convo } = await supabase
         .from('conversations')
-        .update({ last_message: content.trim(), last_message_at: new Date().toISOString() })
-        .eq('id', conversationId);
+        .select('id, participant_a, participant_b')
+        .eq('id', conversationId)
+        .maybeSingle();
 
-      const mapped = {
-        _id: msg.id,
-        conversationId: msg.conversation_id,
-        senderId: msg.sender_id,
-        content: msg.content,
-        read: msg.read,
-        createdAt: msg.created_at,
-        sender: msg.sender ? { _id: msg.sender.id, name: msg.sender.name } : { _id: senderId },
-      };
+      if (!convo) return;
+      if (convo.participant_a !== userId && convo.participant_b !== userId) return;
 
-      io.to(`dm_${conversationId}`).emit('receive_dm', mapped);
+      socket.join(`dm_${conversationId}`);
     } catch (err) {
-      console.error('Socket send_dm error:', err);
+      console.error('[Socket] join_dm auth error:', err.message);
+    }
+  });
+
+  socket.on('leave_dm', (conversationId) => {
+    if (conversationId && typeof conversationId === 'string') {
+      socket.leave(`dm_${conversationId}`);
+    }
+  });
+
+  // ── Scoped Typing Indicators (Only if socket is authorized in room) ──
+  socket.on('typing_dm', ({ conversationId, isTyping } = {}) => {
+    if (!conversationId || !socket.rooms.has(`dm_${conversationId}`)) return;
+    socket.to(`dm_${conversationId}`).emit('user_typing_dm', {
+      conversationId,
+      userId,
+      isTyping: Boolean(isTyping),
+    });
+  });
+
+  socket.on('typing_order', ({ orderId, isTyping, label } = {}) => {
+    if (!orderId || !socket.rooms.has(orderId)) return;
+    socket.to(orderId).emit('user_typing_order', {
+      orderId,
+      isTyping: Boolean(isTyping),
+      label: typeof label === 'string' ? label.slice(0, 32) : 'Peer',
+    });
+  });
+
+  // ── Live Seen Receipts ──────────────────────────────────────
+  socket.on('mark_dm_seen', async ({ conversationId } = {}) => {
+    if (!conversationId || !socket.rooms.has(`dm_${conversationId}`)) return;
+    try {
+      await supabase
+        .from('direct_messages')
+        .update({ read: true })
+        .eq('conversation_id', conversationId)
+        .neq('sender_id', userId)
+        .eq('read', false);
+
+      socket.to(`dm_${conversationId}`).emit('dm_seen', {
+        conversationId,
+        seenBy: userId,
+        seenAt: new Date().toISOString(),
+      });
+      io.to(`user:${userId}`).emit('unread_refresh');
+    } catch {
+      /* ignore */
+    }
+  });
+
+  socket.on('mark_order_seen', async ({ orderId } = {}) => {
+    if (!orderId || !socket.rooms.has(orderId)) return;
+    try {
+      await supabase
+        .from('messages')
+        .update({ read: true })
+        .eq('order_id', orderId)
+        .neq('sender_id', userId)
+        .eq('read', false);
+
+      socket.to(orderId).emit('order_seen', {
+        orderId,
+        seenAt: new Date().toISOString(),
+      });
+      io.to(`user:${userId}`).emit('unread_refresh');
+    } catch {
+      /* ignore */
     }
   });
 
   socket.on('disconnect', () => {
-    console.log('🔴 Client disconnected:', socket.id);
-    // Remove from presence tracking
-    if (socket.userId) {
-      const sockets = onlineUsers.get(socket.userId);
-      if (sockets) {
-        sockets.delete(socket.id);
-        if (sockets.size === 0) {
-          onlineUsers.delete(socket.userId);
-          // Broadcast to all clients that this user went offline
-          io.emit('user_offline', socket.userId);
-          console.log(`👤 User offline: ${socket.userId}`);
-        }
+    const sockets = onlineUsers.get(userId);
+    if (sockets) {
+      sockets.delete(socket.id);
+      if (sockets.size === 0) {
+        onlineUsers.delete(userId);
+        io.emit('user_offline', userId);
       }
     }
   });

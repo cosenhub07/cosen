@@ -1,13 +1,16 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import {
-  BookOpen, Code, Palette, UtensilsCrossed, Database, Music,
-  Plus, X, ChevronRight, Loader, CheckCircle, AlertCircle,
-  Briefcase, Clock, DollarSign, Tag, FileText, Zap, LogIn, Camera, ImageIcon, Trophy, Heart, Eye, EyeOff
+  BookOpen, Code, Palette, UtensilsCrossed, Music,
+  Plus, X, ChevronRight, ChevronLeft, Loader, CheckCircle, CheckCircle2, AlertCircle,
+  Clock, Tag, FileText, Zap, LogIn, Camera, ImageIcon, Trophy, Heart,
+  Eye, EyeOff, Trash2, AlertTriangle, ShieldCheck, Sparkles, Upload, RefreshCw, BadgeCheck,
 } from 'lucide-react';
 import useAuthStore from '../store/authStore';
 import api from '../lib/api';
 import LottieUrlRenderer from '../components/LottieUrlRenderer';
+
+const FONT_STACK = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 
 const SENDIYOU_LOTTIES = [
   '/sendiyou_lottie/108f4fb6-1181-11ee-b065-4fd3e1c5a442.json',
@@ -22,31 +25,36 @@ const SENDIYOU_LOTTIES = [
 ];
 
 const CATEGORIES = [
-  { value: 'Study Helper', label: 'Study Helper', icon: BookOpen, color: '#00D4AA' },
-  { value: 'Tech & Coding', label: 'Tech & Coding', icon: Code, color: '#635BFF' },
-  { value: 'Art & Design', label: 'Art & Design', icon: Palette, color: '#FF6B9D' },
-  { value: 'Food Friendship', label: 'Food Friendship', icon: UtensilsCrossed, color: '#FF6348' },
-  { value: 'Photography', label: 'Photography', icon: Camera, color: '#00B2FF' },
-  { value: 'Playground', label: 'Playground', icon: Trophy, color: '#F59E0B' },
-  { value: 'SendiYou', label: 'SendiYou 💌', icon: Heart, color: '#EC4899' },
-  { value: 'Other Talents', label: 'Other Talents', icon: Music, color: '#A855F7' },
+  { value: 'Study Helper',    label: 'Study Helper',    shortDesc: 'Tutoring, notes & academic help', icon: BookOpen },
+  { value: 'Tech & Coding',   label: 'Tech & Coding',   shortDesc: 'Web, apps, Python & debugging',   icon: Code },
+  { value: 'Art & Design',    label: 'Art & Design',    shortDesc: 'Posters, slides, UI & resumes',   icon: Palette },
+  { value: 'Food Friendship', label: 'Food Friendship', shortDesc: 'Homemade meals, snacks & tiffin', icon: UtensilsCrossed },
+  { value: 'Photography',     label: 'Photography',     shortDesc: 'Portraits, events & shoots',      icon: Camera },
+  { value: 'Playground',      label: 'Playground',      shortDesc: 'Sports & gaming team matches',    icon: Trophy },
+  { value: 'Other Talents',   label: 'Other Talents',   shortDesc: 'Music, editing, fitness & more',  icon: Music },
+  { value: 'SendiYou',        label: 'SendiYou',        shortDesc: 'Campus peer & group connections', icon: Heart, isSocial: true },
 ];
 
-// Art & Design subcategory types with descriptions
+const STUDY_SUBTYPES = [
+  { value: 'Assignment Help', desc: 'Problem solving, formatting & guidance' },
+  { value: 'Tutorial Help',   desc: '1-on-1 concept walkthroughs & exam prep' },
+  { value: 'Manual Help',     desc: 'Lab records, practicals & documentation' },
+  { value: 'Custom Help',     desc: 'Tailored subject or project assistance' },
+];
+
 const ART_DESIGN_SUBTYPES = [
-  { value: 'Poster & Banner', label: '🎨 Poster & Banner Help', desc: 'Event posters, promotional banners, flyers' },
-  { value: 'Presentation Help', label: '📊 Presentation Help', desc: 'PowerPoint, Canva, Google Slides design' },
-  { value: 'Resume Help', label: '📄 Resume Help', desc: 'Professional resume & CV design' },
-  { value: 'Instagram Post', label: '📸 Instagram Posts & Thumbnails', desc: 'Feed posts, reels covers, stories' },
-  { value: 'YouTube Thumbnail', label: '▶️ YouTube Thumbnails', desc: 'Eye-catching video thumbnails' },
-  { value: 'Website UI', label: '🖥️ Website UI Design', desc: 'Figma mockups, wireframes, landing pages' },
-  { value: 'Custom Service', label: '✨ Custom Service', desc: 'Describe your unique design need' },
+  { value: 'Poster & Banner',   emoji: '🎨', title: 'Poster & Banner Help',          desc: 'Event posters, promotional banners, flyers' },
+  { value: 'Presentation Help', emoji: '📊', title: 'Presentation Help',             desc: 'PowerPoint, Canva, Google Slides design' },
+  { value: 'Resume Help',       emoji: '📄', title: 'Resume & CV Design',            desc: 'Clean, ATS-friendly resume layouts' },
+  { value: 'Instagram Post',    emoji: '📸', title: 'Instagram Posts & Covers',      desc: 'Feed posts, carousel slides, reel covers' },
+  { value: 'YouTube Thumbnail', emoji: '▶️', title: 'YouTube Thumbnails',            desc: 'High-CTR video thumbnails (1280×720)' },
+  { value: 'Website UI',        emoji: '🖥️', title: 'Website & App UI',              desc: 'Figma mockups, wireframes, landing pages' },
+  { value: 'Custom Service',    emoji: '✨', title: 'Custom Design Service',         desc: 'Describe your unique creative offering' },
 ];
 
-// Auto-description templates per subtype
 const ART_DESC_TEMPLATES = {
   'Poster & Banner': 'I design eye-catching posters and banners for events, promotions, and personal use. Using professional tools like Canva, Photoshop, or Figma, I will create a high-resolution design tailored to your needs. I provide up to 2 revisions and deliver in PNG/PDF format.',
-  'Presentation Help': 'I will design a professional and visually engaging presentation for you. Whether it\'s a college project, pitch deck, or business presentation, I will ensure your slides look polished and communicate your ideas clearly. Delivered as PowerPoint or PDF.',
+  'Presentation Help': "I will design a professional and visually engaging presentation for you. Whether it's a college project, pitch deck, or business presentation, I will ensure your slides look polished and communicate your ideas clearly. Delivered as PowerPoint or PDF.",
   'Resume Help': 'I will create a modern, ATS-friendly resume design that stands out to recruiters. Clean layout, professional typography, and tailored to your field. Delivered as PDF and editable format.',
   'Instagram Post': 'I design scroll-stopping Instagram content — feed posts, carousel slides, story templates, and reel covers. Consistent with your brand aesthetic. Delivered as high-res PNG files, ready to post.',
   'YouTube Thumbnail': 'I create bold, click-worthy YouTube thumbnails that increase your video CTR. Bright colors, readable text, and compelling visuals that match your channel brand. Delivered in 1280x720 PNG.',
@@ -54,40 +62,150 @@ const ART_DESC_TEMPLATES = {
   'Custom Service': '',
 };
 
-// Food Friendship subtypes
 const FOOD_SUBTYPES = [
-  { value: 'Veg', label: '🥬 Vegetarian', desc: 'Pure veg home-cooked meals, snacks & tiffin', emoji: '🥬' },
-  { value: 'Non-Veg', label: '🍗 Non-Vegetarian', desc: 'Chicken, egg, fish & meat-based dishes', emoji: '🍗' },
-  { value: 'Both', label: '🍱 Both (Veg + Non-Veg)', desc: 'Mixed menu with veg and non-veg options', emoji: '🍱' },
+  { value: 'Veg',     title: 'Vegetarian',       desc: 'Pure veg home-cooked meals & snacks', dot: '#059669' },
+  { value: 'Non-Veg', title: 'Non-Vegetarian',   desc: 'Chicken, egg, fish & meat dishes',    dot: '#DC2626' },
+  { value: 'Both',    title: 'Veg + Non-Veg',    desc: 'Mixed menu with both options',        dot: '#D97706' },
 ];
 
-// Photography subtypes / camera types
 const PHOTOGRAPHY_SUBTYPES = [
-  { value: 'DSLR Cameras', label: '📸 DSLR Cameras', desc: 'Professional DSLR photography & shoots' },
-  { value: 'Mirrorless Cameras', label: '📷 Mirrorless Cameras', desc: 'High-res mirrorless photography' },
-  { value: 'Action Cameras', label: '🎦 Action Cameras', desc: 'Sports, outdoor & action video' },
-  { value: 'Point & Shoot', label: '📸 Point & Shoot', desc: 'Compact digital cameras' },
-  { value: 'Instant Cameras', label: '🎞️ Instant Cameras', desc: 'Polaroid & instant physical prints' },
+  { value: 'DSLR Cameras',       title: 'DSLR Camera',       desc: 'Portraits & campus events' },
+  { value: 'Mirrorless Cameras', title: 'Mirrorless',        desc: 'High-res photo & cinema video' },
+  { value: 'Action Cameras',     title: 'Action Camera',     desc: 'Sports, POV & outdoor clips' },
+  { value: 'Point & Shoot',      title: 'Point & Shoot',     desc: 'Compact digital aesthetic' },
+  { value: 'Instant Cameras',    title: 'Instant / Polaroid', desc: 'Physical instant prints' },
 ];
 
 const DELIVERY_OPTIONS = [1, 2, 3, 5, 7, 10, 14, 21, 30];
 
-const catBg = {
-  'Study Helper': 'linear-gradient(135deg,#E8FFF8,#C8FFF0)',
-  'Tech & Coding': 'linear-gradient(135deg,#EEF0FF,#DDE0FF)',
-  'Art & Design': 'linear-gradient(135deg,#FFF0F6,#FFE0ED)',
-  'Food Friendship': 'linear-gradient(135deg,#FFF5F0,#FFE4D6)',
-  'Photography': 'linear-gradient(135deg,#EAF8FF,#CBEFFF)',
-  'Playground': 'linear-gradient(135deg,#FEF3C7,#FDE68A)',
-  'SendiYou': 'linear-gradient(135deg,#FFF0F8,#FFD6EB)',
-  'Other Talents': 'linear-gradient(135deg,#F8F0FF,#EEDDFF)',
+const SUGGESTED_TAGS_BY_CAT = {
+  'Study Helper':    ['tutoring', 'exam-prep', 'assignment', 'calculus', 'notes', 'lab-manual'],
+  'Tech & Coding':   ['react', 'python', 'javascript', 'web-dev', 'bug-fix', 'fullstack'],
+  'Art & Design':    ['figma', 'canva', 'poster', 'presentation', 'resume', 'thumbnail'],
+  'Food Friendship': ['homemade', 'fresh', 'tiffin', 'snacks', 'hygienic', 'campus-delivery'],
+  'Photography':     ['portraits', 'graduation', 'events', 'reels', 'lightroom', 'candid'],
+  'Playground':      ['cricket', 'football', 'valorant', 'bgmi', '5v5', 'friendly-match'],
+  'SendiYou':        ['study-buddy', 'coffee-chat', 'hackathon-team', 'music-jam', 'campus'],
+  'Other Talents':   ['video-editing', 'guitar', 'voiceover', 'fitness', 'translation', 'crafts'],
 };
+
+/* ── Reusable Studio Section Shell ─────────────────────────── */
+function StudioSection({ stepNum, title, subtitle, badge, children, accentBorder }) {
+  return (
+    <section
+      style={{
+        backgroundColor: '#FFFFFF',
+        border: `1px solid ${accentBorder || '#E5E7EB'}`,
+        borderRadius: '16px',
+        padding: '24px',
+        boxShadow: '0 1px 2px rgba(0, 0, 0, 0.025)',
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          gap: '12px',
+          marginBottom: '18px',
+          paddingBottom: '14px',
+          borderBottom: '1px solid #F3F4F6',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+          <span
+            style={{
+              width: '26px',
+              height: '26px',
+              borderRadius: '8px',
+              backgroundColor: '#F3F4F6',
+              border: '1px solid #E5E7EB',
+              color: '#111827',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+              marginTop: '1px',
+            }}
+          >
+            {stepNum}
+          </span>
+          <div>
+            <h2
+              style={{
+                fontFamily: FONT_STACK,
+                fontSize: '16px',
+                fontWeight: 600,
+                color: '#111827',
+                letterSpacing: '-0.015em',
+                margin: 0,
+                lineHeight: 1.35,
+              }}
+            >
+              {title}
+            </h2>
+            {subtitle && (
+              <p
+                style={{
+                  fontFamily: FONT_STACK,
+                  fontSize: '13px',
+                  color: '#6B7280',
+                  margin: '3px 0 0',
+                  lineHeight: 1.45,
+                }}
+              >
+                {subtitle}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {badge && (
+          <span
+            style={{
+              fontSize: '11px',
+              fontWeight: 600,
+              padding: '3px 9px',
+              borderRadius: '999px',
+              backgroundColor: '#F3F4F6',
+              color: '#4B5563',
+              border: '1px solid #E5E7EB',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {badge}
+          </span>
+        )}
+      </div>
+
+      {children}
+    </section>
+  );
+}
+
+const inputBaseStyle = (hasError = false) => ({
+  fontFamily: FONT_STACK,
+  width: '100%',
+  height: '44px',
+  padding: '0 14px',
+  fontSize: '14px',
+  fontWeight: 400,
+  color: '#111827',
+  backgroundColor: '#FFFFFF',
+  border: `1px solid ${hasError ? '#DC2626' : '#D1D5DB'}`,
+  borderRadius: '10px',
+  outline: 'none',
+  transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
+});
 
 export default function PostService() {
   const navigate = useNavigate();
   const { user, setUser } = useAuthStore();
   const [searchParams] = useSearchParams();
   const editId = searchParams.get('edit'); // null if creating, service id if editing
+  const coverInputRef = useRef(null);
 
   const [form, setForm] = useState({
     title: '',
@@ -112,6 +230,7 @@ export default function PostService() {
     groupSize: 1,
     connectionType: 'individual',
   });
+
   const [tagInput, setTagInput] = useState('');
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
@@ -122,7 +241,8 @@ export default function PostService() {
   const [loadingEdit, setLoadingEdit] = useState(!!editId);
   const [showRoleUpgradeModal, setShowRoleUpgradeModal] = useState(false);
   const [upgradingRole, setUpgradingRole] = useState(false);
-
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deletingEditService, setDeletingEditService] = useState(false);
 
   // ── Load existing service for editing ──────────────
   useEffect(() => {
@@ -179,14 +299,13 @@ export default function PostService() {
           location: locationVal,
           bookedCampus: bookedCampusVal,
           playerCount: playerCountVal,
-          // SendiYou fields
           displayName: s.displayName || '',
           preferredGender: s.preferredGender || 'Any',
           identityHidden: !!s.identityHidden,
           groupSize: s.groupSize || 1,
-          connectionType: (s.groupSize && s.groupSize > 1) ? 'group' : 'individual',
+          connectionType: s.groupSize && s.groupSize > 1 ? 'group' : 'individual',
         });
-      } catch (err) {
+      } catch {
         setApiError('Could not load service. Please go back and try again.');
       } finally {
         setLoadingEdit(false);
@@ -194,46 +313,161 @@ export default function PostService() {
     })();
   }, [editId]);
 
+  // ── Sync fresh verification status on mount ────────
+  useEffect(() => {
+    if (!user) return;
+    api
+      .get('/users/me')
+      .then((res) => {
+        if (res.data?.user) setUser(res.data.user);
+      })
+      .catch(() => {});
+  }, []);
+
+  // ── Shared Gate Shell (Auth / Onboarding / Verification) ──
+  const renderGateScreen = ({ iconBg, iconBorder, iconColor, icon, title, message, primaryTo, primaryLabel, secondaryTo, secondaryLabel }) => (
+    <div
+      style={{
+        minHeight: '100vh',
+        backgroundColor: '#FAFAFA',
+        fontFamily: FONT_STACK,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '88px 16px 48px',
+      }}
+    >
+      <div
+        style={{
+          backgroundColor: '#FFFFFF',
+          border: '1px solid #E5E7EB',
+          borderRadius: '18px',
+          padding: '36px 30px',
+          maxWidth: '440px',
+          width: '100%',
+          textAlign: 'center',
+          boxShadow: '0 1px 3px rgba(0,0,0,0.03), 0 12px 32px -12px rgba(0,0,0,0.05)',
+        }}
+      >
+        <div
+          style={{
+            width: 52,
+            height: 52,
+            borderRadius: '14px',
+            backgroundColor: iconBg || '#F3F4F6',
+            border: `1px solid ${iconBorder || '#E5E7EB'}`,
+            color: iconColor || '#111827',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            margin: '0 auto 16px',
+          }}
+        >
+          {icon}
+        </div>
+
+        <h2 style={{ fontSize: '21px', fontWeight: 700, color: '#111827', letterSpacing: '-0.02em', margin: '0 0 8px' }}>
+          {title}
+        </h2>
+
+        <p style={{ fontSize: '14px', color: '#6B7280', lineHeight: 1.55, margin: '0 0 24px' }}>
+          {message}
+        </p>
+
+        <Link
+          to={primaryTo}
+          style={{
+            height: '44px',
+            borderRadius: '10px',
+            backgroundColor: '#111827',
+            color: '#FFFFFF',
+            fontSize: '14.5px',
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px',
+            textDecoration: 'none',
+          }}
+        >
+          {primaryLabel}
+          <ChevronRight style={{ width: 16, height: 16 }} />
+        </Link>
+
+        {secondaryTo && (
+          <Link
+            to={secondaryTo}
+            style={{
+              display: 'block',
+              marginTop: '14px',
+              fontSize: '13.5px',
+              fontWeight: 600,
+              color: '#6B7280',
+              textDecoration: 'none',
+            }}
+          >
+            {secondaryLabel}
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+
   // ── Auth Guard ─────────────────────────────────────
   if (!user) {
-    return (
-      <div className="min-h-screen bg-stripe-bg flex items-center justify-center pt-16 px-4">
-        <div className="stripe-card p-10 text-center max-w-sm w-full">
-          <div className="w-14 h-14 rounded-2xl bg-stripe-purple/10 flex items-center justify-center mx-auto mb-5">
-            <LogIn className="h-7 w-7 text-stripe-purple" />
-          </div>
-          <h2 className="font-display font-bold text-stripe-slate text-xl mb-2">Sign in to post a service</h2>
-          <p className="text-stripe-muted text-sm mb-6">Create an account or log in to start offering your skills to fellow students.</p>
-          <Link to="/login" className="btn-primary justify-center w-full py-3">
-            Sign in <ChevronRight className="h-4 w-4" />
-          </Link>
-          <Link to="/signup" className="block mt-3 text-sm text-stripe-purple font-semibold hover:underline">
-            Create an account
-          </Link>
-        </div>
-      </div>
-    );
+    return renderGateScreen({
+      icon: <LogIn style={{ width: 24, height: 24 }} />,
+      title: 'Sign in to post a service',
+      message: 'Log in with your verified campus account to offer your skills and start earning on Cosen.',
+      primaryTo: '/login',
+      primaryLabel: 'Sign in',
+      secondaryTo: '/signup',
+      secondaryLabel: 'Create an account',
+    });
   }
 
   // ── Onboarding Guard ───────────────────────────────
   if (!user.isOnboardingComplete) {
-    return (
-      <div className="min-h-screen bg-stripe-bg flex items-center justify-center pt-16 px-4">
-        <div className="stripe-card p-10 text-center max-w-sm w-full">
-          <div className="w-14 h-14 rounded-2xl bg-stripe-purple/10 flex items-center justify-center mx-auto mb-5">
-            <CheckCircle className="h-7 w-7 text-stripe-purple" />
-          </div>
-          <h2 className="font-display font-bold text-stripe-slate text-xl mb-2">Completion Required</h2>
-          <p className="text-stripe-muted text-sm mb-6">You must complete your profile by providing your ID card and details to sell services and earn the verified badge.</p>
-          <Link to="/onboarding" className="btn-primary justify-center w-full py-3">
-            Complete Profile <ChevronRight className="h-4 w-4" />
-          </Link>
-          <Link to="/dashboard" className="block mt-4 text-sm text-stripe-purple font-semibold hover:underline">
-            Go to Exploring
-          </Link>
-        </div>
-      </div>
-    );
+    return renderGateScreen({
+      icon: <CheckCircle2 style={{ width: 24, height: 24 }} />,
+      title: 'Complete your profile first',
+      message: 'Finish your basic student profile onboarding before applying for seller verification.',
+      primaryTo: '/onboarding',
+      primaryLabel: 'Complete Profile',
+      secondaryTo: '/dashboard',
+      secondaryLabel: 'Back to Dashboard',
+    });
+  }
+
+  // ── Strict Seller Verification Guard (Admin Approval Required) ──
+  const isSellerVerified =
+    user.role === 'admin' ||
+    ((user.role === 'both' || user.role === 'seller') && user.idCardStatus === 'approved');
+
+  if (!isSellerVerified) {
+    const isPending = user.idCardStatus === 'pending' && Boolean(user.idCardImageUrl);
+    const isRejected = user.idCardStatus === 'rejected';
+
+    return renderGateScreen({
+      iconBg: isPending ? '#FFFBEB' : isRejected ? '#FEF2F2' : '#F3F4F6',
+      iconBorder: isPending ? '#FDE68A' : isRejected ? '#FECACA' : '#E5E7EB',
+      iconColor: isPending ? '#D97706' : isRejected ? '#DC2626' : '#111827',
+      icon: isPending ? <Clock style={{ width: 24, height: 24 }} /> : <AlertCircle style={{ width: 24, height: 24 }} />,
+      title: isPending
+        ? 'Seller Verification Pending'
+        : isRejected
+          ? 'Verification Update Required'
+          : 'Seller Verification Required',
+      message: isPending
+        ? 'Admin is currently reviewing your student details and College ID card. Service posting will unlock automatically once approved.'
+        : isRejected
+          ? `Admin note: "${user.idCardRejectionReason || 'Please upload a clearer photo of your College ID card.'}"`
+          : 'To keep Cosen safe for everyone, students must verify their details and College ID card with Admin before posting services.',
+      primaryTo: '/seller-verification',
+      primaryLabel: isPending ? 'View Verification Status' : isRejected ? 'Update & Re-submit ID' : 'Start Seller Verification',
+      secondaryTo: '/dashboard',
+      secondaryLabel: 'Back to Dashboard',
+    });
   }
 
   // ── Validation ───────────────────────────────────
@@ -246,30 +480,42 @@ export default function PostService() {
     if (!form.category)
       e.category = 'Please select a category.';
 
-    // SendiYou-specific
     if (form.category === 'SendiYou') {
       if (!form.displayName || !form.displayName.trim())
         e.displayName = 'Please enter a display name.';
-      return e; // no price/delivery validation for SendiYou
+      return e;
     }
 
-    if ((form.category === 'Study Helper' || form.category === 'Art & Design' || form.category === 'Food Friendship' || form.category === 'Photography') && !form.subCategory)
-      e.subCategory = 'Please select a service type.';
+    if (
+      (form.category === 'Study Helper' ||
+        form.category === 'Art & Design' ||
+        form.category === 'Food Friendship' ||
+        form.category === 'Photography') &&
+      !form.subCategory
+    )
+      e.subCategory = 'Please select a specialization.';
+
     if (form.category === 'Photography' && (!form.cameraModel || !form.cameraModel.trim()))
-      e.cameraModel = 'Please write your camera model.';
+      e.cameraModel = 'Please enter your camera model.';
+
     if (form.category === 'Playground') {
-      if (!form.gameName || !form.gameName.trim()) e.gameName = 'Please enter the game name.';
-      if (!form.location || !form.location.trim()) e.location = 'Please enter play location.';
-      if (!form.playerCount || isNaN(form.playerCount) || Number(form.playerCount) <= 0) e.playerCount = 'Please enter playing member count.';
+      if (!form.gameName || !form.gameName.trim()) e.gameName = 'Please enter the game or sport name.';
+      if (!form.location || !form.location.trim()) e.location = 'Please enter the match location.';
+      if (!form.playerCount || isNaN(form.playerCount) || Number(form.playerCount) <= 0)
+        e.playerCount = 'Please enter team player count.';
     }
-    if (!form.price || isNaN(form.price) || Number(form.price) < (form.category === 'Food Friendship' ? 10 : 50))
-      e.price = form.category === 'Food Friendship' ? 'Price must be at least ₹10.' : 'Price must be at least ₹50.';
+
+    const minPrice = form.category === 'Food Friendship' ? 10 : 50;
+    if (!form.price || isNaN(form.price) || Number(form.price) < minPrice)
+      e.price = `Price must be at least ₹${minPrice}.`;
+
     if (!form.deliveryDays && form.category !== 'Playground')
       e.deliveryDays = 'Please select a delivery time.';
+
     return e;
   };
 
-  // ── Portfolio image upload helper ──────────────────
+  // ── Upload Helpers ─────────────────────────────────
   const uploadPortfolioImage = async (file) => {
     const fd = new FormData();
     fd.append('file', file);
@@ -277,22 +523,47 @@ export default function PostService() {
     return res.data.url;
   };
 
-  // ── Tag helpers ──────────────────────────────────
-  const addTag = () => {
-    const t = tagInput.trim().replace(/^#/, '');
-    if (t && !form.tags.includes(t) && form.tags.length < 8) {
-      setForm(f => ({ ...f, tags: [...f.tags, t] }));
+  const handleCoverFileSelect = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingCover(true);
+    setApiError('');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await api.post('/upload/image', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      setForm((f) => ({ ...f, coverImageUrl: res.data.url }));
+    } catch {
+      setApiError('Failed to upload cover image. Please try again.');
+    } finally {
+      setUploadingCover(false);
+      if (e.target) e.target.value = '';
     }
+  };
+
+  // ── Tag Helpers ────────────────────────────────────
+  const addSpecificTag = (rawTag) => {
+    const t = rawTag.trim().replace(/^#/, '').toLowerCase();
+    if (t && !form.tags.includes(t) && form.tags.length < 8) {
+      setForm((f) => ({ ...f, tags: [...f.tags, t] }));
+    }
+  };
+
+  const addTag = () => {
+    addSpecificTag(tagInput);
     setTagInput('');
   };
 
-  const removeTag = (t) => setForm(f => ({ ...f, tags: f.tags.filter(x => x !== t) }));
+  const removeTag = (t) => setForm((f) => ({ ...f, tags: f.tags.filter((x) => x !== t) }));
 
   const handleTagKey = (e) => {
-    if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(); }
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      addTag();
+    }
   };
 
-  // ── Submit logic ───────────────────────────────────
+  // ── Submit Logic ───────────────────────────────────
   const submitForm = async () => {
     setSubmitting(true);
     try {
@@ -311,33 +582,30 @@ export default function PostService() {
         subCategory: form.subCategory,
         isNegotiable: form.isNegotiable,
         price: form.category === 'SendiYou' ? 0 : Number(form.price),
-        deliveryDays: (form.category === 'SendiYou' || form.category === 'Playground') ? 7 : Number(form.deliveryDays),
+        deliveryDays: form.category === 'SendiYou' || form.category === 'Playground' ? 7 : Number(form.deliveryDays),
         tags: form.tags,
         coverImageUrl: form.coverImageUrl,
         portfolioImages: form.portfolioImages,
-        // SendiYou specific
         ...(form.category === 'SendiYou' && {
           displayName: form.displayName.trim(),
           preferredGender: form.preferredGender,
           identityHidden: form.identityHidden,
-          groupSize: form.connectionType === 'individual' ? 1 : (Number(form.groupSize) || 2),
+          groupSize: form.connectionType === 'individual' ? 1 : Number(form.groupSize) || 2,
         }),
       };
 
       let serviceId;
       if (editId) {
-        // UPDATE existing service
         const { data } = await api.put(`/services/${editId}`, payload);
         serviceId = data.service?._id || data.service?.id || editId;
       } else {
-        // CREATE new service
         const { data } = await api.post('/services', payload);
         if (!data.success) throw new Error(data.message);
         serviceId = data.service._id || data.service.id;
       }
 
       setSuccess(true);
-      setTimeout(() => navigate(`/services/${serviceId}`), 1200);
+      setTimeout(() => navigate(`/services/${serviceId}`), 1100);
     } catch (err) {
       setApiError(err.response?.data?.message || 'Something went wrong. Please try again.');
     } finally {
@@ -350,7 +618,10 @@ export default function PostService() {
     setApiError('');
     const errs = validate();
     setErrors(errs);
-    if (Object.keys(errs).length) return;
+    if (Object.keys(errs).length) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
 
     if (user.role === 'student' && form.category !== 'SendiYou') {
       setShowRoleUpgradeModal(true);
@@ -367,7 +638,7 @@ export default function PostService() {
       setUser(data.user);
       setShowRoleUpgradeModal(false);
       submitForm();
-    } catch (err) {
+    } catch {
       setApiError('Failed to upgrade role. Please try again.');
       setShowRoleUpgradeModal(false);
     } finally {
@@ -375,1064 +646,2269 @@ export default function PostService() {
     }
   };
 
-  const selCat = CATEGORIES.find(c => c.value === form.category);
+  const handleDeleteCurrentService = async () => {
+    if (!editId) return;
+    setDeletingEditService(true);
+    setApiError('');
+    try {
+      await api.delete(`/services/${editId}`);
+      setShowDeleteModal(false);
+      navigate('/dashboard');
+    } catch (err) {
+      setShowDeleteModal(false);
+      setApiError(err.response?.data?.message || 'Could not remove service while active orders exist.');
+    } finally {
+      setDeletingEditService(false);
+    }
+  };
 
-  // Show spinner while loading edit data
+  // ── Loading Edit Spinner ───────────────────────────
   if (loadingEdit) {
     return (
-      <div className="min-h-screen bg-stripe-bg flex items-center justify-center pt-16">
-        <Loader className="h-8 w-8 animate-spin text-stripe-purple" />
+      <div
+        style={{
+          minHeight: '100vh',
+          backgroundColor: '#FAFAFA',
+          fontFamily: FONT_STACK,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '12px',
+          paddingTop: '64px',
+        }}
+      >
+        <Loader style={{ width: 28, height: 28, color: '#111827' }} className="animate-spin" />
+        <span style={{ fontSize: '13.5px', fontWeight: 500, color: '#6B7280' }}>Loading service studio…</span>
       </div>
     );
   }
 
-  return (
-    <div className="min-h-screen bg-stripe-bg pt-16 pb-20">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10">
+  // ── Derived Helpers for Readiness & Preview ────────
+  const selCat = CATEGORIES.find((c) => c.value === form.category);
+  const SelCatIcon = selCat?.icon || Sparkles;
+  const isSendiYou = form.category === 'SendiYou';
+  const isPlayground = form.category === 'Playground';
+  const minPriceAmount = form.category === 'Food Friendship' ? 10 : 50;
+  const pricePresets =
+    form.category === 'Food Friendship'
+      ? [49, 99, 149, 249, 399]
+      : [99, 199, 499, 999, 1499];
 
-        {/* ── Page header ── */}
-        <div className="mb-8">
-          <Link to="/dashboard" className="inline-flex items-center gap-1.5 text-sm text-stripe-muted hover:text-stripe-purple font-medium mb-6 transition-colors">
-            <ChevronRight className="h-3.5 w-3.5 rotate-180" /> Back to dashboard
-          </Link>
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-stripe-purple/10 flex items-center justify-center">
-              <Briefcase className="h-6 w-6 text-stripe-purple" />
+  const needsSubcat = ['Study Helper', 'Art & Design', 'Food Friendship', 'Photography'].includes(form.category);
+  const step1Ready = Boolean(
+    form.category &&
+      (!needsSubcat || form.subCategory) &&
+      (form.category !== 'Photography' || form.cameraModel.trim()) &&
+      (!isPlayground || (form.gameName.trim() && form.location.trim() && Number(form.playerCount) > 0)) &&
+      (!isSendiYou || form.displayName.trim())
+  );
+  const step2Ready = form.title.trim().length >= 10 && form.description.trim().length >= 30;
+  const step3Ready = Boolean(form.coverImageUrl);
+  const step4Ready = isSendiYou
+    ? Boolean(form.displayName.trim())
+    : Number(form.price) >= minPriceAmount && (isPlayground || Boolean(form.deliveryDays));
+
+  const checklistItems = [
+    { label: 'Category & specialization', done: step1Ready, required: true },
+    { label: 'Title & detailed description', done: step2Ready, required: true },
+    { label: isSendiYou ? 'Animation cover selected' : 'Cover image uploaded', done: step3Ready, required: isSendiYou },
+    ...(!isSendiYou ? [{ label: 'Price & delivery timeline', done: step4Ready, required: true }] : []),
+  ];
+  const completedCount = checklistItems.filter((i) => i.done).length;
+  const progressPct = Math.round((completedCount / checklistItems.length) * 100);
+
+  const suggestedTags = (SUGGESTED_TAGS_BY_CAT[form.category] || ['campus', 'student-help', 'fast-delivery', 'verified']).filter(
+    (t) => !form.tags.includes(t)
+  );
+
+  const userInitials = user.name
+    ?.split(' ')
+    .map((n) => n[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase() || 'ST';
+
+  return (
+    <div
+      style={{
+        minHeight: '100vh',
+        backgroundColor: '#FAFAFA',
+        fontFamily: FONT_STACK,
+        paddingTop: '72px',
+        paddingBottom: '88px',
+        color: '#111827',
+      }}
+    >
+      <div style={{ maxWidth: '1160px', margin: '0 auto', padding: '24px 16px 0' }} className="sm:px-6 lg:px-8">
+
+        {/* ── Top Studio Header ── */}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'flex-end',
+            justifyContent: 'space-between',
+            gap: '16px',
+            marginBottom: '28px',
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px', flexWrap: 'wrap' }}>
+              <Link
+                to="/dashboard"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  fontSize: '13px',
+                  fontWeight: 500,
+                  color: '#6B7280',
+                  textDecoration: 'none',
+                }}
+              >
+                <ChevronLeft style={{ width: 15, height: 15 }} /> Dashboard
+              </Link>
+              <span style={{ color: '#D1D5DB' }}>/</span>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  color: '#059669',
+                  backgroundColor: '#ECFDF5',
+                  border: '1px solid #A7F3D0',
+                  padding: '2px 9px',
+                  borderRadius: '999px',
+                }}
+              >
+                <ShieldCheck style={{ width: 13, height: 13 }} /> Verified Seller Studio
+              </span>
             </div>
-            <div>
-              <h1 className="font-display font-bold text-stripe-slate text-3xl leading-tight">
-                {editId ? 'Edit Service' : 'Post a Service'}
-              </h1>
-              <p className="text-stripe-muted text-sm mt-0.5">
-                {editId ? 'Update your service details below' : 'Share your skills with campus peers and start earning'}
-              </p>
+
+            <h1
+              style={{
+                fontFamily: FONT_STACK,
+                fontSize: 'clamp(24px, 3vw, 30px)',
+                fontWeight: 700,
+                color: '#111827',
+                letterSpacing: '-0.025em',
+                margin: 0,
+                lineHeight: 1.2,
+              }}
+            >
+              {editId ? 'Edit Service Listing' : 'Create a New Service'}
+            </h1>
+            <p style={{ fontSize: '14px', color: '#6B7280', margin: '5px 0 0' }}>
+              {editId
+                ? 'Update your pricing, media, or deliverables — changes go live immediately.'
+                : 'Package your skill clearly so fellow campus students can discover and book you.'}
+            </p>
+          </div>
+
+          {/* Readiness Pill */}
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              border: '1px solid #E5E7EB',
+              borderRadius: '12px',
+              padding: '10px 14px',
+              minWidth: '210px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 600, color: '#374151' }}>Listing readiness</span>
+              <span style={{ fontSize: '12px', fontWeight: 700, color: progressPct === 100 ? '#059669' : '#111827' }}>
+                {completedCount}/{checklistItems.length}
+              </span>
+            </div>
+            <div style={{ width: '100%', height: '5px', borderRadius: '999px', backgroundColor: '#F3F4F6', overflow: 'hidden' }}>
+              <div
+                style={{
+                  width: `${progressPct}%`,
+                  height: '100%',
+                  borderRadius: '999px',
+                  backgroundColor: progressPct === 100 ? '#059669' : '#111827',
+                  transition: 'width 0.25s ease',
+                }}
+              />
             </div>
           </div>
         </div>
 
-        {/* ── Success banner ── */}
+        {/* ── Alerts (Success / Validation Summary / API Error) ── */}
         {success && (
-          <div className="flex items-center gap-3 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl p-4 mb-6 animate-pulse-once">
-            <CheckCircle className="h-5 w-5 shrink-0" />
-            <span className="font-semibold text-sm">{editId ? 'Service updated!' : 'Service posted!'} Redirecting…</span>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              backgroundColor: '#ECFDF5',
+              border: '1px solid #A7F3D0',
+              color: '#065F46',
+              borderRadius: '12px',
+              padding: '14px 16px',
+              marginBottom: '20px',
+              fontSize: '14px',
+              fontWeight: 600,
+            }}
+          >
+            <CheckCircle2 style={{ width: 18, height: 18, color: '#059669', flexShrink: 0 }} />
+            <span>{editId ? 'Changes saved! Redirecting to your listing…' : 'Service published! Redirecting to your live listing…'}</span>
           </div>
         )}
 
-        {/* ── API error ── */}
-        {apiError && (
-          <div className="flex items-center gap-3 bg-red-50 border border-red-200 text-red-600 rounded-xl p-4 mb-6">
-            <AlertCircle className="h-5 w-5 shrink-0" />
-            <span className="text-sm font-medium">{apiError}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-6">
-
-          {/* ── Category selector ── */}
-          <div className="stripe-card bg-white p-6">
-            <div className="flex justify-between items-start mb-4">
-              <label className="form-label flex items-center gap-2">
-                <Tag className="h-4 w-4 text-stripe-purple" />
-                <span>Category <span className="text-red-500">*</span></span>
-              </label>
-              {!!editId && (
-                <span className="text-[10px] font-bold tracking-wider uppercase bg-gray-100 text-gray-500 px-2 py-1 rounded-md mt-1">Locked</span>
-              )}
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {CATEGORIES.map(cat => {
-                const Icon = cat.icon;
-                const isSelected = form.category === cat.value;
-                return (
-                  <button
-                    key={cat.value}
-                    type="button"
-                    id={`cat-btn-${cat.value.toLowerCase().replace(/\s+/g, '-')}`}
-                    onClick={() => {
-                      if (editId) return;
-                      setForm(f => ({ ...f, category: cat.value }));
-                      setErrors(e => ({ ...e, category: undefined }));
-                    }}
-                    disabled={!!editId}
-                    className={`relative p-4 rounded-xl border-2 text-left transition-all duration-200 group ${editId ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    style={{
-                      borderColor: isSelected ? cat.color : '#E6EBF1',
-                      background: isSelected ? catBg[cat.value] : '#fff',
-                      boxShadow: isSelected ? `0 0 0 3px ${cat.color}22` : 'none',
-                    }}
-                  >
-                    <div className="w-8 h-8 rounded-lg flex items-center justify-center mb-2"
-                      style={{ background: `${cat.color}18` }}>
-                      <Icon className="h-4 w-4" style={{ color: cat.color }} />
-                    </div>
-                    <div className="text-sm font-bold text-stripe-slate">{cat.label}</div>
-                    {isSelected && (
-                      <div className="absolute top-2 right-2 w-5 h-5 rounded-full flex items-center justify-center"
-                        style={{ background: cat.color }}>
-                        <CheckCircle className="h-3.5 w-3.5 text-white" />
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            {errors.category && <p className="mt-2 text-xs text-red-500 font-medium">{errors.category}</p>}
-          </div>
-
-          {/* ── Sub-Category for Study Helper ── */}
-          {form.category === 'Study Helper' && (
-            <div className="stripe-card bg-white p-6 mt-6">
-              <label className="form-label flex items-center gap-2 mb-3">
-                <BookOpen className="h-4 w-4 text-stripe-purple" />
-                <span>Help Type <span className="text-red-500">*</span></span>
-              </label>
-              <select
-                className="stripe-input cursor-pointer"
-                value={form.subCategory}
-                onChange={e => {
-                  setForm(f => ({ ...f, subCategory: e.target.value }));
-                  setErrors(er => ({ ...er, subCategory: undefined }));
-                }}
-              >
-                <option value="">Select help type…</option>
-                {['Assignment Help', 'Tutorial Help', 'Manual Help', 'Custom Help'].map(sub => (
-                  <option key={sub} value={sub}>{sub}</option>
-                ))}
-              </select>
-              {errors.subCategory && <p className="mt-2 text-xs text-red-500 font-medium">{errors.subCategory}</p>}
-            </div>
-          )}
-
-          {/* ── Art & Design: Service Type Tiles ── */}
-          {form.category === 'Art & Design' && (
-            <div className="stripe-card bg-white p-6">
-              <label className="form-label flex items-center gap-2 mb-1">
-                <Palette className="h-4 w-4 text-stripe-purple" />
-                <span>Service Type <span className="text-red-500">*</span></span>
-              </label>
-              <p className="text-xs text-stripe-muted mb-4">Select the type of design service you offer</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {ART_DESIGN_SUBTYPES.map(sub => {
-                  const isSelected = form.subCategory === sub.value;
-                  return (
-                    <button
-                      key={sub.value}
-                      type="button"
-                      onClick={() => {
-                        const template = ART_DESC_TEMPLATES[sub.value] || '';
-                        setForm(f => ({
-                          ...f,
-                          subCategory: sub.value,
-                          // Auto-fill description only if empty or was a previous template
-                          description: (!f.description || Object.values(ART_DESC_TEMPLATES).includes(f.description)) ? template : f.description,
-                        }));
-                        setErrors(er => ({ ...er, subCategory: undefined }));
-                      }}
-                      className="flex items-start gap-3 p-4 rounded-xl border-2 text-left transition-all duration-200"
-                      style={{
-                        borderColor: isSelected ? '#FF6B9D' : '#E6EBF1',
-                        background: isSelected ? '#FFF0F6' : '#fff',
-                        boxShadow: isSelected ? '0 0 0 3px #FF6B9D22' : 'none',
-                      }}
-                    >
-                      <span className="text-2xl leading-none mt-0.5">{sub.label.split(' ')[0]}</span>
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm font-bold text-stripe-slate">{sub.label.split(' ').slice(1).join(' ')}</div>
-                        <div className="text-xs text-stripe-muted mt-0.5">{sub.desc}</div>
-                      </div>
-                      {isSelected && (
-                        <CheckCircle className="h-5 w-5 shrink-0 mt-0.5" style={{ color: '#FF6B9D' }} />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              {errors.subCategory && <p className="mt-3 text-xs text-red-500 font-medium">{errors.subCategory}</p>}
-            </div>
-          )}
-
-          {/* ── Photography: Camera Type Selector ── */}
-          {form.category === 'Photography' && (
-            <div className="stripe-card bg-white p-6">
-              <label className="form-label flex items-center gap-2 mb-1">
-                <Camera className="h-4 w-4 text-stripe-purple" />
-                <span>Camera Type <span className="text-red-500">*</span></span>
-              </label>
-              <p className="text-xs text-stripe-muted mb-4">Select the primary type of camera you use for this service</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                {PHOTOGRAPHY_SUBTYPES.map(sub => {
-                  const isSelected = form.subCategory === sub.value;
-                  return (
-                    <button
-                      key={sub.value}
-                      type="button"
-                      onClick={() => {
-                        setForm(f => ({ ...f, subCategory: sub.value }));
-                        setErrors(er => ({ ...er, subCategory: undefined }));
-                      }}
-                      className="flex items-start gap-3 p-4 rounded-xl border-2 text-left transition-all duration-200"
-                      style={{
-                        borderColor: isSelected ? '#00B2FF' : '#E6EBF1',
-                        background: isSelected ? '#EAF8FF' : '#fff',
-                        boxShadow: isSelected ? '0 0 0 3px #00B2FF22' : 'none',
-                      }}
-                    >
-                      <span className="text-2xl leading-none mt-0.5">{sub.label.split(' ')[0]}</span>
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm font-bold text-stripe-slate">{sub.label.split(' ').slice(1).join(' ')}</div>
-                        <div className="text-xs text-stripe-muted mt-0.5">{sub.desc}</div>
-                      </div>
-                      {isSelected && (
-                        <CheckCircle className="h-5 w-5 shrink-0 mt-0.5" style={{ color: '#00B2FF' }} />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              {errors.subCategory && <p className="mt-3 text-xs text-red-500 font-medium">{errors.subCategory}</p>}
-            </div>
-          )}
-
-          {/* ── Photography: Camera Model Input ── */}
-          {form.category === 'Photography' && (
-            <div className="stripe-card bg-white p-6">
-              <label htmlFor="svc-camera-model" className="form-label flex items-center gap-2 mb-3">
-                <Camera className="h-4 w-4 text-stripe-purple" />
-                <span>Camera Model <span className="text-red-500">*</span></span>
-              </label>
-              <input
-                type="text"
-                id="svc-camera-model"
-                className="stripe-input"
-                placeholder="e.g. Sony Alpha 7 IV, Canon EOS R6, GoPro Hero 11..."
-                value={form.cameraModel || ''}
-                onChange={e => {
-                  setForm(f => ({ ...f, cameraModel: e.target.value }));
-                  setErrors(er => ({ ...er, cameraModel: undefined }));
-                }}
-              />
-              <div className="flex items-center justify-between mt-1.5">
-                {errors.cameraModel
-                  ? <p className="text-xs text-red-500 font-medium">{errors.cameraModel}</p>
-                  : <p className="text-xs text-stripe-muted">Which camera model will you be using for this shoot?</p>}
-              </div>
-            </div>
-          )}
-          {/* ── Playground Match Fields ── */}
-          {form.category === 'Playground' && (
-            <div className="stripe-card bg-white p-6 space-y-6">
-              <div className="border-b border-stripe-border pb-4">
-                <h3 className="font-display font-bold text-stripe-slate text-lg flex items-center gap-2">
-                  <Trophy className="h-5 w-5 text-stripe-purple" />
-                  <span>Playground Match Details</span>
-                </h3>
-                <p className="text-xs text-stripe-muted mt-1">Configure your game details, player counts, and booking status.</p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                <div>
-                  <label htmlFor="svc-game-name" className="form-label flex items-center gap-2 mb-2">
-                    <span>Game/Sport Name <span className="text-red-500">*</span></span>
-                  </label>
-                  <input
-                    type="text"
-                    id="svc-game-name"
-                    className="stripe-input"
-                    placeholder="e.g. Cricket, Football, Valorant, BGMI..."
-                    value={form.gameName || ''}
-                    onChange={e => {
-                      setForm(f => ({ ...f, gameName: e.target.value }));
-                      setErrors(er => ({ ...er, gameName: undefined }));
-                    }}
-                  />
-                  {errors.gameName && <p className="mt-1.5 text-xs text-red-500 font-medium">{errors.gameName}</p>}
-                </div>
-
-                <div>
-                  <label htmlFor="svc-player-count" className="form-label flex items-center gap-2 mb-2">
-                    <span>Number of Players <span className="text-red-500">*</span></span>
-                  </label>
-                  <input
-                    type="number"
-                    id="svc-player-count"
-                    min="1"
-                    className="stripe-input"
-                    placeholder="e.g. 5 (members in team)"
-                    value={form.playerCount || ''}
-                    onChange={e => {
-                      setForm(f => ({ ...f, playerCount: e.target.value }));
-                      setErrors(er => ({ ...er, playerCount: undefined }));
-                    }}
-                  />
-                  {errors.playerCount && <p className="mt-1.5 text-xs text-red-500 font-medium">{errors.playerCount}</p>}
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="svc-location" className="form-label flex items-center gap-2 mb-2">
-                  <span>Match Location / Court <span className="text-red-500">*</span></span>
-                </label>
-                <input
-                  type="text"
-                  id="svc-location"
-                  className="stripe-input"
-                  placeholder="e.g. Main Playground Campus, Sports Complex Court A..."
-                  value={form.location || ''}
-                  onChange={e => {
-                    setForm(f => ({ ...f, location: e.target.value }));
-                    setErrors(er => ({ ...er, location: undefined }));
-                  }}
-                />
-                {errors.location && <p className="mt-1.5 text-xs text-red-500 font-medium">{errors.location}</p>}
-              </div>
-
-              <div>
-                <label className="form-label flex items-center gap-2 mb-2">
-                  <span>Did you book the playground/court on campus? <span className="text-red-500">*</span></span>
-                </label>
-                <p className="text-xs text-stripe-muted mb-3">Whether you have already confirmed the ground booking on campus.</p>
-                <div className="flex gap-4">
-                  <button
-                    type="button"
-                    onClick={() => setForm(f => ({ ...f, bookedCampus: 'yes' }))}
-                    className="flex-1 py-3 px-4 rounded-xl border-2 font-semibold text-sm transition-all duration-200 text-center"
-                    style={{
-                      borderColor: form.bookedCampus === 'yes' ? '#F59E0B' : '#E6EBF1',
-                      background: form.bookedCampus === 'yes' ? '#FEF3C7' : '#fff',
-                      color: form.bookedCampus === 'yes' ? '#D97706' : '#4F5B66',
-                      boxShadow: form.bookedCampus === 'yes' ? '0 0 0 3px #F59E0B22' : 'none',
-                    }}
-                  >
-                    🏟️ Yes, Booked
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setForm(f => ({ ...f, bookedCampus: 'no' }))}
-                    className="flex-1 py-3 px-4 rounded-xl border-2 font-semibold text-sm transition-all duration-200 text-center"
-                    style={{
-                      borderColor: form.bookedCampus === 'no' ? '#94A3B8' : '#E6EBF1',
-                      background: form.bookedCampus === 'no' ? '#F1F5F9' : '#fff',
-                      color: form.bookedCampus === 'no' ? '#475569' : '#4F5B66',
-                      boxShadow: form.bookedCampus === 'no' ? '0 0 0 3px #94A3B822' : 'none',
-                    }}
-                  >
-                    ⏳ Booking Pending / No
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ── SendiYou Connection Fields ── */}
-          {form.category === 'SendiYou' && (
-            <div className="stripe-card bg-white p-6 space-y-6" style={{ border: '2px solid #FBCFE8' }}>
-              <div className="border-b border-pink-100 pb-4 flex justify-between items-start">
-                <div>
-                  <h3 className="font-display font-bold text-stripe-slate text-lg flex items-center gap-2">
-                    <Heart className="h-5 w-5 text-pink-500 fill-pink-500" />
-                    <span>SendiYou Connection Details</span>
-                  </h3>
-                  <p className="text-xs text-stripe-muted mt-1">
-                    {editId ? 'Core connection settings are locked after creation to prevent conflicts.' : 'Set up your anonymous campus connection request. Your real identity can optionally be hidden.'}
-                  </p>
-                </div>
-                {!!editId && (
-                  <span className="text-[10px] font-bold tracking-wider uppercase bg-gray-100 text-gray-500 px-2 py-1 rounded-md mt-1">Locked</span>
-                )}
-              </div>
-
-              {/* Display Name */}
-              <div>
-                <label htmlFor="svc-display-name" className="form-label flex items-center gap-2 mb-2">
-                  <span>Your Display Name <span className="text-red-500">*</span></span>
-                </label>
-                <input
-                  type="text"
-                  id="svc-display-name"
-                  className="stripe-input"
-                  placeholder="e.g. Stargazer, Campus Foodie, Night Owl..."
-                  value={form.displayName || ''}
-                  onChange={e => {
-                    setForm(f => ({ ...f, displayName: e.target.value }));
-                    setErrors(er => ({ ...er, displayName: undefined }));
-                  }}
-                  maxLength={40}
-                />
-                {errors.displayName
-                  ? <p className="mt-1.5 text-xs text-red-500 font-medium">{errors.displayName}</p>
-                  : <p className="mt-1.5 text-xs text-stripe-muted">This is the name shown publicly (not your real name unless you want).</p>}
-              </div>
-
-              {/* Preferred Gender */}
-              <div>
-                <label className="form-label flex items-center gap-2 mb-3">
-                  <span>I want to connect with a...</span>
-                </label>
-                <div className="grid grid-cols-3 gap-3">
-                  {['Male', 'Female', 'Any'].map(g => (
-                    <button
-                      key={g}
-                      type="button"
-                      onClick={() => setForm(f => ({ ...f, preferredGender: g }))}
-                      disabled={!!editId}
-                      className={`py-3 px-3 rounded-xl border-2 font-semibold text-sm transition-all duration-200 text-center ${editId ? 'opacity-50 cursor-not-allowed' : ''}`}
-                      style={{
-                        borderColor: form.preferredGender === g ? '#EC4899' : '#E6EBF1',
-                        background: form.preferredGender === g ? '#FFF0F8' : '#FAFAFA',
-                        color: form.preferredGender === g ? '#BE185D' : '#64748B',
-                        boxShadow: form.preferredGender === g ? '0 0 0 3px #EC489922' : 'none',
-                      }}
-                    >
-                      {g === 'Male' ? '👨 Male' : g === 'Female' ? '👩 Female' : '🌈 Any Gender'}
-                    </button>
+        {(apiError || Object.keys(errors).length > 0) && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '10px',
+              backgroundColor: '#FEF2F2',
+              border: '1px solid #FECACA',
+              color: '#991B1B',
+              borderRadius: '12px',
+              padding: '14px 16px',
+              marginBottom: '20px',
+              fontSize: '13.5px',
+              fontWeight: 500,
+            }}
+          >
+            <AlertCircle style={{ width: 18, height: 18, color: '#DC2626', flexShrink: 0, marginTop: 1 }} />
+            <div>
+              {apiError || 'Please review the highlighted fields below before publishing:'}
+              {Object.keys(errors).length > 0 && (
+                <ul style={{ margin: '6px 0 0', paddingLeft: '18px', fontSize: '12.5px', color: '#B91C1C' }}>
+                  {Object.values(errors).map((errText, idx) => (
+                    <li key={idx}>{errText}</li>
                   ))}
-                </div>
-                <p className="mt-2 text-xs text-stripe-muted">Only users of the selected gender can accept your connection request.</p>
-              </div>
-
-              {/* Connection Type */}
-              <div>
-                <label className="form-label flex items-center gap-2 mb-3">
-                  <span>Connection Type <span className="text-red-500">*</span></span>
-                </label>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <button
-                    type="button"
-                    onClick={() => setForm(f => ({ ...f, connectionType: 'individual', groupSize: 1 }))}
-                    disabled={!!editId}
-                    className={`py-4 px-4 rounded-xl border-2 font-semibold text-sm transition-all duration-200 text-left flex items-start gap-3 ${editId ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    style={{
-                      borderColor: form.connectionType === 'individual' ? '#EC4899' : '#E6EBF1',
-                      background: form.connectionType === 'individual' ? '#FFF0F8' : '#FAFAFA',
-                      color: form.connectionType === 'individual' ? '#BE185D' : '#64748B',
-                      boxShadow: form.connectionType === 'individual' ? '0 0 0 3px #EC489922' : 'none',
-                    }}
-                  >
-                    <span className="text-2xl mt-0.5">👤</span>
-                    <div>
-                      <div className="font-bold">Individual (1-on-1)</div>
-                      <div className="text-xs font-normal text-slate-500 mt-1">Connect privately with a single person for a one-on-one match.</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setForm(f => ({ ...f, connectionType: 'group', groupSize: Math.max(2, form.groupSize || 2) }))}
-                    disabled={!!editId}
-                    className={`py-4 px-4 rounded-xl border-2 font-semibold text-sm transition-all duration-200 text-left flex items-start gap-3 ${editId ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    style={{
-                      borderColor: form.connectionType === 'group' ? '#EC4899' : '#E6EBF1',
-                      background: form.connectionType === 'group' ? '#FFF0F8' : '#FAFAFA',
-                      color: form.connectionType === 'group' ? '#BE185D' : '#64748B',
-                      boxShadow: form.connectionType === 'group' ? '0 0 0 3px #EC489922' : 'none',
-                    }}
-                  >
-                    <span className="text-2xl mt-0.5">👥</span>
-                    <div>
-                      <div className="font-bold">Group Connection</div>
-                      <div className="text-xs font-normal text-slate-500 mt-1">Allow multiple students to join a single shared room/chat.</div>
-                    </div>
-                  </button>
-                </div>
-              </div>
-
-              {/* Group Size Selector - only visible when connectionType is group */}
-              {form.connectionType === 'group' && (
-                <div className="p-4 rounded-2xl border border-pink-100 bg-pink-50/20 space-y-3 transition-all animate-fadeIn">
-                  <label htmlFor="svc-group-size" className="form-label flex items-center gap-2 mb-1">
-                    <span>Group Size Capacity <span className="text-red-500">*</span></span>
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setForm(f => ({ ...f, groupSize: Math.max(2, (Number(f.groupSize) || 2) - 1) }))}
-                      disabled={!!editId}
-                      className={`w-10 h-10 rounded-xl border border-pink-200 bg-white text-pink-600 font-bold text-lg flex items-center justify-center hover:bg-pink-50 transition-all ${editId ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    >−</button>
-                    <input
-                      type="number"
-                      id="svc-group-size"
-                      disabled={!!editId}
-                      className={`stripe-input text-center w-24 font-bold text-lg ${editId ? 'opacity-50 cursor-not-allowed' : ''}`}
-                      min={2}
-                      max={50}
-                      value={form.groupSize || 2}
-                      onChange={e => setForm(f => ({ ...f, groupSize: Math.max(2, Math.min(50, parseInt(e.target.value) || 2)) }))}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setForm(f => ({ ...f, groupSize: Math.min(50, (Number(f.groupSize) || 2) + 1) }))}
-                      disabled={!!editId}
-                      className={`w-10 h-10 rounded-xl border border-pink-200 bg-white text-pink-600 font-bold text-lg flex items-center justify-center hover:bg-pink-50 transition-all ${editId ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    >+</button>
-                    <span className="text-sm font-semibold text-pink-700">
-                      Up to {form.groupSize} members
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-stripe-muted">Perfect for group projects, multi-student discussions, or campus team activities (cricket tournaments, etc).</p>
-                </div>
+                </ul>
               )}
-
-              {/* Identity Hide Toggle */}
-              <div>
-                <label className="form-label flex items-center gap-2 mb-3">
-                  <span>Hide my identity on the platform?</span>
-                </label>
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setForm(f => ({ ...f, identityHidden: true }))}
-                    disabled={!!editId}
-                    className={`flex-1 py-3 px-4 rounded-xl border-2 font-semibold text-sm transition-all duration-200 flex items-center justify-center gap-2 ${editId ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    style={{
-                      borderColor: form.identityHidden ? '#EC4899' : '#E6EBF1',
-                      background: form.identityHidden ? '#FFF0F8' : '#FAFAFA',
-                      color: form.identityHidden ? '#BE185D' : '#64748B',
-                      boxShadow: form.identityHidden ? '0 0 0 3px #EC489922' : 'none',
-                    }}
-                  >
-                    <EyeOff className="h-4 w-4" /> Yes, stay anonymous
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setForm(f => ({ ...f, identityHidden: false }))}
-                    disabled={!!editId}
-                    className={`flex-1 py-3 px-4 rounded-xl border-2 font-semibold text-sm transition-all duration-200 flex items-center justify-center gap-2 ${editId ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    style={{
-                      borderColor: !form.identityHidden ? '#10B981' : '#E6EBF1',
-                      background: !form.identityHidden ? '#F0FDF4' : '#FAFAFA',
-                      color: !form.identityHidden ? '#065F46' : '#64748B',
-                      boxShadow: !form.identityHidden ? '0 0 0 3px #10B98122' : 'none',
-                    }}
-                  >
-                    <Eye className="h-4 w-4" /> No, show my profile
-                  </button>
-                </div>
-                {form.identityHidden && (
-                  <div className="mt-3 text-xs bg-pink-50 border border-pink-200 text-pink-700 rounded-lg p-3 leading-relaxed">
-                    🔒 <strong>Anonymous Mode:</strong> Your real name, photo, and profile will be hidden from all platform users. This post will also not appear in your public profile.
-                  </div>
-                )}
-              </div>
             </div>
-          )}
+          </div>
+        )}
 
-          {/* ── Portfolio / Past Work Samples ── */}
-          {(form.category === 'Art & Design' || form.category === 'Photography') && (
-            <div className="stripe-card bg-white p-6">
-              <label className="form-label flex items-center gap-2 mb-1">
-                <ImageIcon className="h-4 w-4 text-stripe-purple" />
-                <span>Past Work Samples <span className="text-stripe-muted font-normal">(optional, up to 5)</span></span>
-              </label>
-              <p className="text-xs text-stripe-muted mb-4">
-                {form.category === 'Photography' 
-                  ? 'Upload high-quality images and video clips from your past photography shoots.'
-                  : 'Upload examples of your previous design work. This greatly increases buyer trust and conversions.'}
-              </p>
+        {/* ── Two-Column Creator Studio Grid ── */}
+        <form onSubmit={handleSubmit}>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
 
-              {/* Portfolio media grid */}
-              {form.portfolioImages.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
-                  {form.portfolioImages.map((url, idx) => {
-                    const isVideo = url.toLowerCase().match(/\.(mp4|webm|ogg|mov)$/) || url.includes('/video/upload/');
+            {/* ══════════ LEFT COLUMN: STUDIO FORM (7 cols) ══════════ */}
+            <div className="lg:col-span-7 space-y-5">
+
+              {/* ── SECTION 01: Category & Specialization ── */}
+              <StudioSection
+                stepNum="01"
+                title="Category & Specialization"
+                subtitle="Choose where students will find your listing on Browse"
+                badge={editId ? 'Category locked' : 'Required'}
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {CATEGORIES.map((cat) => {
+                    const Icon = cat.icon;
+                    const isSelected = form.category === cat.value;
+                    const activeAccent = cat.isSocial ? '#BE185D' : '#111827';
+                    const activeBg = cat.isSocial ? '#FFF1F2' : '#F9FAFB';
                     return (
-                      <div key={idx} className="relative group rounded-xl overflow-hidden border border-stripe-border aspect-video">
-                        {isVideo ? (
-                          <video src={url} className="w-full h-full object-cover" controls={false} muted loop playsInline autoPlay />
-                        ) : (
-                          <img src={url} alt={`Work sample ${idx + 1}`} className="w-full h-full object-cover" />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setForm(f => ({ ...f, portfolioImages: f.portfolioImages.filter((_, i) => i !== idx) }))}
-                          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                      <button
+                        key={cat.value}
+                        type="button"
+                        id={`cat-btn-${cat.value.toLowerCase().replace(/\s+/g, '-')}`}
+                        disabled={!!editId}
+                        onClick={() => {
+                          if (editId) return;
+                          setForm((f) => ({
+                            ...f,
+                            category: cat.value,
+                            subCategory: f.category === cat.value ? f.subCategory : '',
+                          }));
+                          setErrors((e) => ({ ...e, category: undefined, subCategory: undefined }));
+                        }}
+                        style={{
+                          position: 'relative',
+                          padding: '13px 12px',
+                          borderRadius: '12px',
+                          border: isSelected ? `1.5px solid ${activeAccent}` : '1px solid #E5E7EB',
+                          backgroundColor: isSelected ? activeBg : '#FFFFFF',
+                          textAlign: 'left',
+                          cursor: editId ? 'not-allowed' : 'pointer',
+                          opacity: editId && !isSelected ? 0.45 : 1,
+                          transition: 'all 0.15s ease',
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: 32,
+                            height: 32,
+                            borderRadius: '9px',
+                            backgroundColor: isSelected ? activeAccent : '#F3F4F6',
+                            color: isSelected ? '#FFFFFF' : '#374151',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            marginBottom: '9px',
+                            transition: 'all 0.15s ease',
+                          }}
                         >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                        <div className="absolute bottom-1 left-2 text-white text-xs font-bold opacity-70">#{idx + 1}</div>
-                      </div>
+                          <Icon style={{ width: 15, height: 15 }} />
+                        </div>
+
+                        <div style={{ fontSize: '13px', fontWeight: 600, color: '#111827', lineHeight: 1.25 }}>
+                          {cat.label}
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#6B7280', marginTop: '3px', lineHeight: 1.35 }}>
+                          {cat.shortDesc}
+                        </div>
+
+                        {isSelected && (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              top: 9,
+                              right: 9,
+                              width: 17,
+                              height: 17,
+                              borderRadius: '50%',
+                              backgroundColor: activeAccent,
+                              color: '#FFFFFF',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <CheckCircle style={{ width: 11, height: 11 }} />
+                          </span>
+                        )}
+                      </button>
                     );
                   })}
                 </div>
-              )}
+                {errors.category && (
+                  <p style={{ margin: '8px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.category}</p>
+                )}
 
-              {form.portfolioImages.length < 5 && (
-                <label className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-6 cursor-pointer transition-all hover:border-stripe-purple"
-                  style={{ borderColor: uploadingPortfolio ? '#635BFF' : '#E6EBF1' }}>
-                  {uploadingPortfolio ? (
-                    <><Loader className="h-7 w-7 animate-spin text-stripe-purple" /><span className="text-sm text-stripe-muted">Uploading…</span></>
-                  ) : (
-                    <>
-                      <div className="w-12 h-12 rounded-2xl bg-pink-50 flex items-center justify-center">
-                        <Plus className="h-6 w-6 text-pink-500" />
-                      </div>
-                      <span className="text-sm font-semibold text-stripe-muted">
-                        {form.category === 'Photography' ? 'Add past work sample (image/video)' : 'Add work sample image'}
-                      </span>
-                      <span className="text-xs text-stripe-muted">
-                        {5 - form.portfolioImages.length} remaining · {form.category === 'Photography' ? 'JPG, PNG, MP4 up to 15MB' : 'JPG, PNG up to 5MB'}
-                      </span>
-                    </>
-                  )}
-                  <input type="file" accept={form.category === 'Photography' ? "image/*,video/*" : "image/*"} multiple className="hidden"
-                    disabled={uploadingPortfolio}
-                    onChange={async (e) => {
-                      const files = Array.from(e.target.files);
-                      if (!files.length) return;
-                      const allowed = 5 - form.portfolioImages.length;
-                      const toUpload = files.slice(0, allowed);
-                      setUploadingPortfolio(true);
-                      try {
-                        const urls = await Promise.all(toUpload.map(uploadPortfolioImage));
-                        setForm(f => ({ ...f, portfolioImages: [...f.portfolioImages, ...urls] }));
-                      } catch {
-                        setApiError('Failed to upload one or more files. Please try again.');
-                      } finally {
-                        setUploadingPortfolio(false);
-                        e.target.value = '';
-                      }
-                    }} />
-                </label>
-              )}
-            </div>
-          )}
+                {/* ── Contextual Specialization Sub-Panels ── */}
 
-          {/* ── Food Friendship: Food Type Selector ── */}
-          {form.category === 'Food Friendship' && (
-            <div className="stripe-card bg-white p-6">
-              <label className="form-label flex items-center gap-2 mb-1">
-                <UtensilsCrossed className="h-4 w-4" style={{ color: '#FF6348' }} />
-                <span>Food Type <span className="text-red-500">*</span></span>
-              </label>
-              <p className="text-xs text-stripe-muted mb-4">What type of food do you offer?</p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {FOOD_SUBTYPES.map(sub => {
-                  const isSelected = form.subCategory === sub.value;
-                  return (
-                    <button
-                      key={sub.value}
-                      type="button"
-                      onClick={() => {
-                        setForm(f => ({ ...f, subCategory: sub.value }));
-                        setErrors(er => ({ ...er, subCategory: undefined }));
-                      }}
-                      className="flex flex-col items-center gap-2 p-5 rounded-xl border-2 text-center transition-all duration-200"
-                      style={{
-                        borderColor: isSelected ? '#FF6348' : '#E6EBF1',
-                        background: isSelected ? '#FFF5F0' : '#fff',
-                        boxShadow: isSelected ? '0 0 0 3px #FF634822' : 'none',
-                      }}
-                    >
-                      <span className="text-3xl">{sub.emoji}</span>
-                      <div className="text-sm font-bold text-stripe-slate">{sub.label.split(' ').slice(1).join(' ')}</div>
-                      <div className="text-xs text-stripe-muted">{sub.desc}</div>
-                      {isSelected && <CheckCircle className="h-5 w-5" style={{ color: '#FF6348' }} />}
-                    </button>
-                  );
-                })}
-              </div>
-              {errors.subCategory && <p className="mt-3 text-xs text-red-500 font-medium">{errors.subCategory}</p>}
-            </div>
-          )}
-
-
-          {/* ── Cover Image Upload or Lottie Selector ── */}
-          {form.category === 'SendiYou' ? (
-            <div className="stripe-card bg-white p-6">
-              <label className="form-label flex items-center gap-2 mb-3">
-                <Heart className="h-4 w-4 text-pink-500" />
-                <span>Select Animation <span className="text-red-500">*</span></span>
-              </label>
-              <p className="text-xs text-stripe-muted mb-4">
-                Choose an animation to represent your anonymous message.
-              </p>
-              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3">
-                {SENDIYOU_LOTTIES.map((url, idx) => {
-                  const isSelected = form.coverImageUrl === url;
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setForm(f => ({ ...f, coverImageUrl: url }))}
-                      className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all duration-200 ${
-                        isSelected ? 'border-pink-500 scale-[1.02] shadow-md' : 'border-stripe-border hover:border-pink-300'
-                      }`}
-                      style={{ background: isSelected ? '#FFF5F8' : '#F8FAFC' }}
-                    >
-                      <LottieUrlRenderer url={url} className="w-full h-full object-cover p-2" />
-                      {isSelected && (
-                        <div className="absolute top-1 right-1 bg-pink-500 text-white rounded-full p-0.5 shadow-sm">
-                          <CheckCircle className="h-3 w-3" />
-                        </div>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <div className="stripe-card bg-white p-6">
-              <label className="form-label flex items-center gap-2 mb-3">
-                <Camera className="h-4 w-4 text-stripe-purple" />
-                <span>Cover Image <span className="text-stripe-muted font-normal">(recommended)</span></span>
-              </label>
-              <p className="text-xs text-stripe-muted mb-4">
-                Upload an eye-catching image for your service card. This is the first thing buyers see.
-              </p>
-              <label className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-8 cursor-pointer transition-all hover:border-stripe-purple"
-                style={{ borderColor: form.coverImageUrl ? '#00D4AA' : '#E6EBF1' }}>
-                {uploadingCover ? (
-                  <Loader className="h-8 w-8 animate-spin text-stripe-purple" />
-                ) : form.coverImageUrl ? (
-                  <img src={form.coverImageUrl} alt="Cover preview"
-                    className="w-full max-h-48 object-cover rounded-xl" />
-                ) : (
-                  <div className="flex flex-col items-center gap-2">
-                    <div className="w-14 h-14 rounded-2xl bg-stripe-purple/10 flex items-center justify-center">
-                      <ImageIcon className="h-7 w-7 text-stripe-purple" />
+                {/* Study Helper Subtypes */}
+                {form.category === 'Study Helper' && (
+                  <div style={{ marginTop: '20px', paddingTop: '18px', borderTop: '1px solid #F3F4F6' }}>
+                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827', marginBottom: '10px' }}>
+                      What kind of academic help do you offer? <span style={{ color: '#DC2626' }}>*</span>
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {STUDY_SUBTYPES.map((sub) => {
+                        const active = form.subCategory === sub.value;
+                        return (
+                          <button
+                            key={sub.value}
+                            type="button"
+                            onClick={() => {
+                              setForm((f) => ({ ...f, subCategory: sub.value }));
+                              setErrors((er) => ({ ...er, subCategory: undefined }));
+                            }}
+                            style={{
+                              padding: '12px 14px',
+                              borderRadius: '11px',
+                              border: active ? '1.5px solid #111827' : '1px solid #E5E7EB',
+                              backgroundColor: active ? '#F9FAFB' : '#FFFFFF',
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                            }}
+                          >
+                            <div>
+                              <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#111827' }}>{sub.value}</div>
+                              <div style={{ fontSize: '11.5px', color: '#6B7280', marginTop: '2px' }}>{sub.desc}</div>
+                            </div>
+                            {active && <CheckCircle2 style={{ width: 16, height: 16, color: '#111827', flexShrink: 0 }} />}
+                          </button>
+                        );
+                      })}
                     </div>
-                    <span className="text-sm font-semibold text-stripe-muted">Click to upload cover image</span>
-                    <span className="text-xs text-stripe-muted">JPG, PNG up to 5MB</span>
+                    {errors.subCategory && (
+                      <p style={{ margin: '8px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.subCategory}</p>
+                    )}
                   </div>
                 )}
-                {form.coverImageUrl && (
-                  <span className="text-sm font-semibold" style={{ color: '#00D4AA' }}>
-                    Image uploaded ✓ — click to replace
-                  </span>
+
+                {/* Art & Design Subtypes */}
+                {form.category === 'Art & Design' && (
+                  <div style={{ marginTop: '20px', paddingTop: '18px', borderTop: '1px solid #F3F4F6' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', gap: '8px', flexWrap: 'wrap' }}>
+                      <label style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>
+                        Design service specialization <span style={{ color: '#DC2626' }}>*</span>
+                      </label>
+                      <span style={{ fontSize: '11.5px', color: '#6B7280' }}>Auto-fills a starter description template</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {ART_DESIGN_SUBTYPES.map((sub) => {
+                        const active = form.subCategory === sub.value;
+                        return (
+                          <button
+                            key={sub.value}
+                            type="button"
+                            onClick={() => {
+                              const template = ART_DESC_TEMPLATES[sub.value] || '';
+                              setForm((f) => ({
+                                ...f,
+                                subCategory: sub.value,
+                                description:
+                                  !f.description || Object.values(ART_DESC_TEMPLATES).includes(f.description)
+                                    ? template
+                                    : f.description,
+                              }));
+                              setErrors((er) => ({ ...er, subCategory: undefined }));
+                            }}
+                            style={{
+                              padding: '12px 14px',
+                              borderRadius: '11px',
+                              border: active ? '1.5px solid #111827' : '1px solid #E5E7EB',
+                              backgroundColor: active ? '#F9FAFB' : '#FFFFFF',
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'flex-start',
+                              gap: '10px',
+                            }}
+                          >
+                            <span style={{ fontSize: '18px', lineHeight: 1.2 }}>{sub.emoji}</span>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#111827' }}>{sub.title}</div>
+                              <div style={{ fontSize: '11.5px', color: '#6B7280', marginTop: '2px' }}>{sub.desc}</div>
+                            </div>
+                            {active && <CheckCircle2 style={{ width: 16, height: 16, color: '#111827', flexShrink: 0, marginTop: 2 }} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {errors.subCategory && (
+                      <p style={{ margin: '8px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.subCategory}</p>
+                    )}
+                  </div>
                 )}
-                <input type="file" accept="image/*" className="hidden"
-                  onChange={async (e) => {
-                    const file = e.target.files[0];
-                    if (!file) return;
-                    setUploadingCover(true);
-                    try {
-                      const fd = new FormData();
-                      fd.append('file', file);
-                      const res = await api.post('/upload/image', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-                      setForm(f => ({ ...f, coverImageUrl: res.data.url }));
-                    } catch {
-                      setApiError('Failed to upload image. Please try again.');
-                    } finally {
-                      setUploadingCover(false);
-                    }
-                  }} disabled={uploadingCover} />
-              </label>
-              {form.coverImageUrl && (
-                <button type="button" onClick={() => setForm(f => ({ ...f, coverImageUrl: '' }))}
-                  className="mt-2 text-xs text-red-500 font-medium hover:underline">Remove image</button>
-              )}
-            </div>
-          )}
 
-          {/* ── Title ── */}
-          <div className="stripe-card bg-white p-6">
-            <label htmlFor="svc-title" className="form-label flex items-center gap-2 mb-3">
-              <FileText className="h-4 w-4 text-stripe-purple" />
-              <span>{
-                form.category === 'Food Friendship' ? 'Food Item Name'
-                  : form.category === 'Art & Design' ? 'Design Service Title'
-                    : form.category === 'Study Helper' ? 'Tutoring / Help Title'
-                      : form.category === 'Tech & Coding' ? 'Tech Service Title'
-                        : form.category === 'Photography' ? 'Photography Service Title'
-                          : form.category === 'Playground' ? 'Match Title'
-                            : 'Service Title'
-              } <span className="text-red-500">*</span></span>
-            </label>
-            <input
-              id="svc-title"
-              type="text"
-              className="stripe-input"
-              placeholder={
-                form.category === 'Food Friendship' ? 'e.g. Homemade Biryani, Pasta, Momos, Tiffin Box…'
-                  : form.category === 'Art & Design' ? 'e.g. Professional Logo Design & Brand Identity'
-                    : form.category === 'Study Helper' ? 'e.g. Calculus II Tutoring & assignment help'
-                      : form.category === 'Tech & Coding' ? 'e.g. Full-Stack Web App Development with React'
-                        : form.category === 'Photography' ? 'e.g. Campus Portraits, Event Photography, Graduation Shoot…'
-                          : form.category === 'Playground' ? 'e.g. 5v5 Valorant Custom Match, Friendly Football Match 11v11…'
-                            : 'e.g. Describe your service in a few words'
-              }
-              maxLength={120}
-              value={form.title}
-              onChange={e => {
-                setForm(f => ({ ...f, title: e.target.value }));
-                setErrors(er => ({ ...er, title: undefined }));
-              }}
-            />
-            <div className="flex items-center justify-between mt-1.5">
-              {errors.title
-                ? <p className="text-xs text-red-500 font-medium">{errors.title}</p>
-                : <p className="text-xs text-stripe-muted">Be specific: what exactly do you offer?</p>}
-              <span className="text-xs text-stripe-muted">{form.title.length}/120</span>
-            </div>
-          </div>
+                {/* Food Friendship Subtypes */}
+                {form.category === 'Food Friendship' && (
+                  <div style={{ marginTop: '20px', paddingTop: '18px', borderTop: '1px solid #F3F4F6' }}>
+                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827', marginBottom: '10px' }}>
+                      Dietary category <span style={{ color: '#DC2626' }}>*</span>
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {FOOD_SUBTYPES.map((sub) => {
+                        const active = form.subCategory === sub.value;
+                        return (
+                          <button
+                            key={sub.value}
+                            type="button"
+                            onClick={() => {
+                              setForm((f) => ({ ...f, subCategory: sub.value }));
+                              setErrors((er) => ({ ...er, subCategory: undefined }));
+                            }}
+                            style={{
+                              padding: '13px',
+                              borderRadius: '11px',
+                              border: active ? '1.5px solid #111827' : '1px solid #E5E7EB',
+                              backgroundColor: active ? '#F9FAFB' : '#FFFFFF',
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13.5px', fontWeight: 600, color: '#111827' }}>
+                                <span
+                                  style={{
+                                    width: 9,
+                                    height: 9,
+                                    borderRadius: '50%',
+                                    backgroundColor: sub.dot,
+                                    display: 'inline-block',
+                                  }}
+                                />
+                                {sub.title}
+                              </span>
+                              {active && <CheckCircle2 style={{ width: 15, height: 15, color: '#111827' }} />}
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#6B7280', lineHeight: 1.4 }}>{sub.desc}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {errors.subCategory && (
+                      <p style={{ margin: '8px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.subCategory}</p>
+                    )}
+                  </div>
+                )}
 
-          {/* ── Description ── */}
-          <div className="stripe-card bg-white p-6">
-            <label htmlFor="svc-desc" className="form-label flex items-center gap-2 mb-3">
-              <FileText className="h-4 w-4 text-stripe-purple" />
-              <span>{
-                form.category === 'Food Friendship' ? 'Food Description'
-                  : form.category === 'Art & Design' ? 'Design Description'
-                    : form.category === 'Study Helper' ? 'Help Description'
-                      : form.category === 'Tech & Coding' ? 'Technical Description'
-                        : form.category === 'Photography' ? 'Photography Description'
-                          : form.category === 'Playground' ? 'Match Rules & Regulations'
-                            : 'Description'
-              } <span className="text-red-500">*</span></span>
-            </label>
-            <textarea
-              id="svc-desc"
-              rows={6}
-              className="stripe-input resize-none"
-              placeholder={
-                form.category === 'Food Friendship' ? `Describe your food — ingredients, taste, portion size, how it's prepared, hygiene practices, and pickup/delivery options…`
-                  : form.category === 'Art & Design' ? `Describe your design service — tools you use (Canva, Figma, Photoshop), revisions included, file formats delivered…`
-                    : form.category === 'Study Helper' ? `Describe what you teach — subjects, topics, your experience, teaching style, session format (online/offline)…`
-                      : form.category === 'Tech & Coding' ? `Describe your tech service — languages/frameworks, what you'll build, your experience, delivery format…`
-                        : form.category === 'Photography' ? `Describe your photography service — camera gear/lenses, editing software, photo/video deliverables, style, and duration of the shoot…`
-                          : form.category === 'Playground' ? `Describe the match rules and regulations — entry requirements, game mode, map settings, banned weapons/abilities, and prize structures…`
-                            : `Describe your service in detail — what you'll deliver, your experience, tools/methods you use…`
-              }
-              maxLength={2000}
-              value={form.description}
-              onChange={e => {
-                setForm(f => ({ ...f, description: e.target.value }));
-                setErrors(er => ({ ...er, description: undefined }));
-              }}
-            />
-            <div className="flex items-center justify-between mt-1.5">
-              {errors.description
-                ? <p className="text-xs text-red-500 font-medium">{errors.description}</p>
-                : <p className="text-xs text-stripe-muted">Min 30 characters — be thorough to attract buyers.</p>}
-              <span className="text-xs text-stripe-muted">{form.description.length}/2000</span>
-            </div>
-          </div>
+                {/* Photography Camera Type + Model */}
+                {form.category === 'Photography' && (
+                  <div style={{ marginTop: '20px', paddingTop: '18px', borderTop: '1px solid #F3F4F6' }} className="space-y-4">
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827', marginBottom: '10px' }}>
+                        Primary camera type <span style={{ color: '#DC2626' }}>*</span>
+                      </label>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        {PHOTOGRAPHY_SUBTYPES.map((sub) => {
+                          const active = form.subCategory === sub.value;
+                          return (
+                            <button
+                              key={sub.value}
+                              type="button"
+                              onClick={() => {
+                                setForm((f) => ({ ...f, subCategory: sub.value }));
+                                setErrors((er) => ({ ...er, subCategory: undefined }));
+                              }}
+                              style={{
+                                padding: '11px 12px',
+                                borderRadius: '11px',
+                                border: active ? '1.5px solid #111827' : '1px solid #E5E7EB',
+                                backgroundColor: active ? '#F9FAFB' : '#FFFFFF',
+                                textAlign: 'left',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                                <span style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>{sub.title}</span>
+                                {active && <CheckCircle2 style={{ width: 14, height: 14, color: '#111827', flexShrink: 0 }} />}
+                              </div>
+                              <div style={{ fontSize: '11px', color: '#6B7280', marginTop: '2px' }}>{sub.desc}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {errors.subCategory && (
+                        <p style={{ margin: '8px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.subCategory}</p>
+                      )}
+                    </div>
 
-          {/* ── Price & Delivery (hidden for SendiYou) ── */}
-          {form.category !== 'SendiYou' && (
-          <div className="stripe-card bg-white p-6">
-            <div className="grid sm:grid-cols-2 gap-6">
-              {/* Price */}
-              <div>
-                <label htmlFor="svc-price" className="form-label flex items-center gap-2 mb-3">
-                  <DollarSign className="h-4 w-4 text-stripe-purple" />
-                  <span>Price (₹) <span className="text-red-500">*</span></span>
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stripe-muted font-semibold text-sm">₹</span>
-                  <input
-                    id="svc-price"
-                    type="number"
-                    min={50}
-                    className="stripe-input pl-8"
-                    placeholder="499"
-                    value={form.price}
-                    onChange={e => {
-                      setForm(f => ({ ...f, price: e.target.value }));
-                      setErrors(er => ({ ...er, price: undefined }));
-                    }}
-                  />
+                    <div>
+                      <label htmlFor="svc-camera-model" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827', marginBottom: '6px' }}>
+                        Camera gear / model <span style={{ color: '#DC2626' }}>*</span>
+                      </label>
+                      <input
+                        type="text"
+                        id="svc-camera-model"
+                        style={inputBaseStyle(!!errors.cameraModel)}
+                        placeholder="e.g. Sony Alpha 7 IV, Canon EOS R6, Fujifilm X-T5…"
+                        value={form.cameraModel || ''}
+                        onChange={(e) => {
+                          setForm((f) => ({ ...f, cameraModel: e.target.value }));
+                          setErrors((er) => ({ ...er, cameraModel: undefined }));
+                        }}
+                      />
+                      {errors.cameraModel ? (
+                        <p style={{ margin: '5px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.cameraModel}</p>
+                      ) : (
+                        <p style={{ margin: '5px 0 0', fontSize: '12px', color: '#6B7280' }}>Displayed on your service page so buyers know your equipment.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Playground Match Details */}
+                {isPlayground && (
+                  <div style={{ marginTop: '20px', paddingTop: '18px', borderTop: '1px solid #F3F4F6' }} className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label htmlFor="svc-game-name" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827', marginBottom: '6px' }}>
+                          Game / Sport name <span style={{ color: '#DC2626' }}>*</span>
+                        </label>
+                        <input
+                          type="text"
+                          id="svc-game-name"
+                          style={inputBaseStyle(!!errors.gameName)}
+                          placeholder="e.g. Cricket, Football, Valorant, BGMI…"
+                          value={form.gameName || ''}
+                          onChange={(e) => {
+                            setForm((f) => ({ ...f, gameName: e.target.value }));
+                            setErrors((er) => ({ ...er, gameName: undefined }));
+                          }}
+                        />
+                        {errors.gameName && (
+                          <p style={{ margin: '5px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.gameName}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label htmlFor="svc-player-count" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827', marginBottom: '6px' }}>
+                          Team size (players) <span style={{ color: '#DC2626' }}>*</span>
+                        </label>
+                        <input
+                          type="number"
+                          id="svc-player-count"
+                          min="1"
+                          style={inputBaseStyle(!!errors.playerCount)}
+                          placeholder="e.g. 5"
+                          value={form.playerCount || ''}
+                          onChange={(e) => {
+                            setForm((f) => ({ ...f, playerCount: e.target.value }));
+                            setErrors((er) => ({ ...er, playerCount: undefined }));
+                          }}
+                        />
+                        {errors.playerCount && (
+                          <p style={{ margin: '5px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.playerCount}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="svc-location" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827', marginBottom: '6px' }}>
+                        Match location / venue <span style={{ color: '#DC2626' }}>*</span>
+                      </label>
+                      <input
+                        type="text"
+                        id="svc-location"
+                        style={inputBaseStyle(!!errors.location)}
+                        placeholder="e.g. Main Campus Ground, Sports Complex Court B, Online Custom Lobby…"
+                        value={form.location || ''}
+                        onChange={(e) => {
+                          setForm((f) => ({ ...f, location: e.target.value }));
+                          setErrors((er) => ({ ...er, location: undefined }));
+                        }}
+                      />
+                      {errors.location && (
+                        <p style={{ margin: '5px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.location}</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827', marginBottom: '8px' }}>
+                        Is the campus ground / court already booked?
+                      </label>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {[
+                          { val: 'yes', label: '✓ Yes, venue booked' },
+                          { val: 'no', label: 'Booking pending / N/A' },
+                        ].map((opt) => {
+                          const active = form.bookedCampus === opt.val;
+                          return (
+                            <button
+                              key={opt.val}
+                              type="button"
+                              onClick={() => setForm((f) => ({ ...f, bookedCampus: opt.val }))}
+                              style={{
+                                height: '42px',
+                                borderRadius: '10px',
+                                border: active ? '1.5px solid #111827' : '1px solid #D1D5DB',
+                                backgroundColor: active ? '#111827' : '#FFFFFF',
+                                color: active ? '#FFFFFF' : '#374151',
+                                fontSize: '13px',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* SendiYou Connection Configuration */}
+                {isSendiYou && (
+                  <div style={{ marginTop: '20px', paddingTop: '18px', borderTop: '1px solid #F3F4F6' }} className="space-y-5">
+                    <div>
+                      <label htmlFor="svc-display-name" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827', marginBottom: '6px' }}>
+                        Public display alias <span style={{ color: '#DC2626' }}>*</span>
+                      </label>
+                      <input
+                        type="text"
+                        id="svc-display-name"
+                        maxLength={40}
+                        style={inputBaseStyle(!!errors.displayName)}
+                        placeholder="e.g. Night Owl Coder, Library Regular, Hackathon Buddy…"
+                        value={form.displayName || ''}
+                        onChange={(e) => {
+                          setForm((f) => ({ ...f, displayName: e.target.value }));
+                          setErrors((er) => ({ ...er, displayName: undefined }));
+                        }}
+                      />
+                      {errors.displayName ? (
+                        <p style={{ margin: '5px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.displayName}</p>
+                      ) : (
+                        <p style={{ margin: '5px 0 0', fontSize: '12px', color: '#6B7280' }}>Shown publicly on your SendiYou card instead of your real name.</p>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827', marginBottom: '8px' }}>
+                          Preferred match gender {editId && <span style={{ fontSize: '11px', color: '#6B7280' }}>(locked)</span>}
+                        </label>
+                        <div className="grid grid-cols-3 gap-2">
+                          {['Any', 'Male', 'Female'].map((g) => {
+                            const active = form.preferredGender === g;
+                            return (
+                              <button
+                                key={g}
+                                type="button"
+                                disabled={!!editId}
+                                onClick={() => setForm((f) => ({ ...f, preferredGender: g }))}
+                                style={{
+                                  height: '40px',
+                                  borderRadius: '10px',
+                                  border: active ? '1.5px solid #BE185D' : '1px solid #D1D5DB',
+                                  backgroundColor: active ? '#FFF1F2' : '#FFFFFF',
+                                  color: active ? '#BE185D' : '#374151',
+                                  fontSize: '12.5px',
+                                  fontWeight: 600,
+                                  cursor: editId ? 'not-allowed' : 'pointer',
+                                  opacity: editId ? 0.6 : 1,
+                                }}
+                              >
+                                {g}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827', marginBottom: '8px' }}>
+                          Connection mode {editId && <span style={{ fontSize: '11px', color: '#6B7280' }}>(locked)</span>}
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {[
+                            { id: 'individual', label: '1-on-1 Match' },
+                            { id: 'group', label: 'Group Room' },
+                          ].map((m) => {
+                            const active = form.connectionType === m.id;
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                disabled={!!editId}
+                                onClick={() =>
+                                  setForm((f) => ({
+                                    ...f,
+                                    connectionType: m.id,
+                                    groupSize: m.id === 'individual' ? 1 : Math.max(2, f.groupSize || 2),
+                                  }))
+                                }
+                                style={{
+                                  height: '40px',
+                                  borderRadius: '10px',
+                                  border: active ? '1.5px solid #BE185D' : '1px solid #D1D5DB',
+                                  backgroundColor: active ? '#FFF1F2' : '#FFFFFF',
+                                  color: active ? '#BE185D' : '#374151',
+                                  fontSize: '12.5px',
+                                  fontWeight: 600,
+                                  cursor: editId ? 'not-allowed' : 'pointer',
+                                  opacity: editId ? 0.6 : 1,
+                                }}
+                              >
+                                {m.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {form.connectionType === 'group' && (
+                      <div
+                        style={{
+                          padding: '14px 16px',
+                          borderRadius: '12px',
+                          backgroundColor: '#FAFAFA',
+                          border: '1px solid #E5E7EB',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '12px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div>
+                          <label htmlFor="svc-group-size" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827' }}>
+                            Group capacity (2–50 students)
+                          </label>
+                          <span style={{ fontSize: '12px', color: '#6B7280' }}>Ideal for study circles, jam sessions, or hackathons</span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <button
+                            type="button"
+                            disabled={!!editId}
+                            onClick={() => setForm((f) => ({ ...f, groupSize: Math.max(2, (Number(f.groupSize) || 2) - 1) }))}
+                            style={{
+                              width: 36,
+                              height: 36,
+                              borderRadius: '9px',
+                              border: '1px solid #D1D5DB',
+                              backgroundColor: '#FFFFFF',
+                              fontWeight: 700,
+                              cursor: editId ? 'not-allowed' : 'pointer',
+                            }}
+                          >
+                            −
+                          </button>
+                          <input
+                            type="number"
+                            id="svc-group-size"
+                            disabled={!!editId}
+                            min={2}
+                            max={50}
+                            value={form.groupSize || 2}
+                            onChange={(e) =>
+                              setForm((f) => ({ ...f, groupSize: Math.max(2, Math.min(50, parseInt(e.target.value) || 2)) }))
+                            }
+                            style={{
+                              ...inputBaseStyle(false),
+                              width: '68px',
+                              height: '36px',
+                              textAlign: 'center',
+                              fontWeight: 700,
+                              padding: '0 6px',
+                            }}
+                          />
+                          <button
+                            type="button"
+                            disabled={!!editId}
+                            onClick={() => setForm((f) => ({ ...f, groupSize: Math.min(50, (Number(f.groupSize) || 2) + 1) }))}
+                            style={{
+                              width: 36,
+                              height: 36,
+                              borderRadius: '9px',
+                              border: '1px solid #D1D5DB',
+                              backgroundColor: '#FFFFFF',
+                              fontWeight: 700,
+                              cursor: editId ? 'not-allowed' : 'pointer',
+                            }}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Identity Visibility Row */}
+                    <div
+                      style={{
+                        padding: '14px 16px',
+                        borderRadius: '12px',
+                        backgroundColor: form.identityHidden ? '#FFF1F2' : '#F9FAFB',
+                        border: `1px solid ${form.identityHidden ? '#FECDD3' : '#E5E7EB'}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '14px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                        {form.identityHidden ? (
+                          <EyeOff style={{ width: 18, height: 18, color: '#BE185D', marginTop: 2, flexShrink: 0 }} />
+                        ) : (
+                          <Eye style={{ width: 18, height: 18, color: '#059669', marginTop: 2, flexShrink: 0 }} />
+                        )}
+                        <div>
+                          <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#111827' }}>
+                            {form.identityHidden ? 'Anonymous Identity Active' : 'Public Campus Profile Visible'}
+                          </div>
+                          <div style={{ fontSize: '12px', color: '#6B7280', marginTop: '2px', lineHeight: 1.4 }}>
+                            {form.identityHidden
+                              ? 'Your real name, photo, and profile stay hidden until both sides mutually reveal.'
+                              : 'Peers can see your verified student profile when viewing this post.'}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!!editId}
+                        onClick={() => setForm((f) => ({ ...f, identityHidden: !f.identityHidden }))}
+                        aria-pressed={form.identityHidden}
+                        style={{
+                          width: '46px',
+                          height: '26px',
+                          borderRadius: '999px',
+                          border: 'none',
+                          backgroundColor: form.identityHidden ? '#BE185D' : '#D1D5DB',
+                          padding: '3px',
+                          cursor: editId ? 'not-allowed' : 'pointer',
+                          position: 'relative',
+                          flexShrink: 0,
+                          transition: 'background-color 0.2s ease',
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: 'block',
+                            width: '20px',
+                            height: '20px',
+                            borderRadius: '50%',
+                            backgroundColor: '#FFFFFF',
+                            transform: form.identityHidden ? 'translateX(20px)' : 'translateX(0)',
+                            transition: 'transform 0.2s ease',
+                            boxShadow: '0 1px 2px rgba(0,0,0,0.18)',
+                          }}
+                        />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </StudioSection>
+
+              {/* ── SECTION 02: Title & Description ── */}
+              <StudioSection
+                stepNum="02"
+                title="Service Overview"
+                subtitle="Write a clear headline and explain exactly what buyers will receive"
+                badge="Required"
+              >
+                <div className="space-y-5">
+                  {/* Title */}
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                      <label htmlFor="svc-title" style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>
+                        {form.category === 'Food Friendship'
+                          ? 'Food item / meal title'
+                          : isPlayground
+                            ? 'Match headline'
+                            : isSendiYou
+                              ? 'Connection headline'
+                              : 'Service title'}{' '}
+                        <span style={{ color: '#DC2626' }}>*</span>
+                      </label>
+                      <span
+                        style={{
+                          fontSize: '11.5px',
+                          fontWeight: 500,
+                          color: form.title.trim().length >= 10 ? '#059669' : '#6B7280',
+                        }}
+                      >
+                        {form.title.length}/120
+                      </span>
+                    </div>
+
+                    <input
+                      id="svc-title"
+                      type="text"
+                      maxLength={120}
+                      style={inputBaseStyle(!!errors.title)}
+                      placeholder={
+                        form.category === 'Food Friendship'
+                          ? 'e.g. Homemade Paneer Biryani & Raita — Freshly Cooked on Campus'
+                          : form.category === 'Art & Design'
+                            ? 'e.g. Modern Pitch Deck, Event Poster, or ATS Resume in Figma/Canva'
+                            : form.category === 'Study Helper'
+                              ? 'e.g. 1-on-1 Data Structures & Algorithms Exam Prep Session'
+                              : form.category === 'Tech & Coding'
+                                ? 'e.g. Responsive React + Tailwind Portfolio or Full-Stack Web App'
+                                : form.category === 'Photography'
+                                  ? 'e.g. Campus Graduation & Portrait Shoot with Edited High-Res Photos'
+                                  : isPlayground
+                                    ? 'e.g. Evening 5v5 Turf Football Match — Looking for Opponent Squad'
+                                    : isSendiYou
+                                      ? 'e.g. Looking for a Study Partner for Late-Evening Library Sessions'
+                                      : 'e.g. I will help you with… (be clear & specific)'
+                      }
+                      value={form.title}
+                      onChange={(e) => {
+                        setForm((f) => ({ ...f, title: e.target.value }));
+                        setErrors((er) => ({ ...er, title: undefined }));
+                      }}
+                    />
+                    {errors.title ? (
+                      <p style={{ margin: '5px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.title}</p>
+                    ) : (
+                      <p style={{ margin: '5px 0 0', fontSize: '12px', color: '#6B7280' }}>
+                        Minimum 10 characters · Specific titles rank higher in campus search.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Description */}
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                      <label htmlFor="svc-desc" style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>
+                        {isPlayground ? 'Match rules & details' : 'Detailed description'}{' '}
+                        <span style={{ color: '#DC2626' }}>*</span>
+                      </label>
+                      <span
+                        style={{
+                          fontSize: '11.5px',
+                          fontWeight: 500,
+                          color: form.description.trim().length >= 30 ? '#059669' : '#6B7280',
+                        }}
+                      >
+                        {form.description.length}/2000
+                      </span>
+                    </div>
+
+                    <textarea
+                      id="svc-desc"
+                      rows={6}
+                      maxLength={2000}
+                      style={{
+                        ...inputBaseStyle(!!errors.description),
+                        height: 'auto',
+                        padding: '12px 14px',
+                        lineHeight: 1.55,
+                        resize: 'vertical',
+                      }}
+                      placeholder={
+                        form.category === 'Food Friendship'
+                          ? 'Describe ingredients, portion size, spice level, hygiene, and campus pickup/handoff timing…'
+                          : form.category === 'Art & Design'
+                            ? 'List tools used (Figma, Canva, Photoshop), number of revisions, and deliverable formats (PNG, PDF, source file)…'
+                            : form.category === 'Study Helper'
+                              ? 'Share topics covered, your academic background, teaching format (library / online), and what notes/practice problems are included…'
+                              : form.category === 'Tech & Coding'
+                                ? 'Specify tech stack, deliverables, clean code handoff, deployment help, and revision scope…'
+                                : form.category === 'Photography'
+                                  ? 'Include shoot duration, number of edited photos/reels delivered, turnaround time, and campus spots…'
+                                  : isPlayground
+                                    ? 'Outline match timing, rules, entry split (if any), skill level, and equipment requirements…'
+                                    : 'Explain what is included, your experience, deliverables, and what you need from the student to get started…'
+                      }
+                      value={form.description}
+                      onChange={(e) => {
+                        setForm((f) => ({ ...f, description: e.target.value }));
+                        setErrors((er) => ({ ...er, description: undefined }));
+                      }}
+                    />
+                    {errors.description ? (
+                      <p style={{ margin: '5px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.description}</p>
+                    ) : (
+                      <p style={{ margin: '5px 0 0', fontSize: '12px', color: '#6B7280' }}>
+                        Minimum 30 characters · Clearly mention deliverables to avoid order disputes.
+                      </p>
+                    )}
+                  </div>
                 </div>
-                {errors.price
-                  ? <p className="mt-1.5 text-xs text-red-500 font-medium">{errors.price}</p>
-                  : <p className="mt-1.5 text-xs text-stripe-muted">Minimum ₹50. Escrow-protected payment.</p>}
+              </StudioSection>
 
-                <label className="flex items-center gap-2 mt-4 cursor-pointer group">
+              {/* ── SECTION 03: Visuals & Portfolio Media ── */}
+              <StudioSection
+                stepNum="03"
+                title={isSendiYou ? 'Connection Animation' : 'Visuals & Work Samples'}
+                subtitle={
+                  isSendiYou
+                    ? 'Pick an expressive Lottie animation for your SendiYou card'
+                    : 'Upload a crisp cover thumbnail to stand out in Browse'
+                }
+                badge={isSendiYou ? 'Recommended' : 'Boosts clicks 3×'}
+              >
+                {isSendiYou ? (
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
+                    {SENDIYOU_LOTTIES.map((url, idx) => {
+                      const isSelected = form.coverImageUrl === url;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setForm((f) => ({ ...f, coverImageUrl: url }))}
+                          style={{
+                            position: 'relative',
+                            aspectRatio: '1 / 1',
+                            borderRadius: '12px',
+                            border: isSelected ? '2px solid #BE185D' : '1px solid #E5E7EB',
+                            backgroundColor: isSelected ? '#FFF1F2' : '#FAFAFA',
+                            padding: '8px',
+                            cursor: 'pointer',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <LottieUrlRenderer url={url} className="w-full h-full object-contain" />
+                          {isSelected && (
+                            <span
+                              style={{
+                                position: 'absolute',
+                                top: 6,
+                                right: 6,
+                                width: 18,
+                                height: 18,
+                                borderRadius: '50%',
+                                backgroundColor: '#BE185D',
+                                color: '#FFFFFF',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <CheckCircle style={{ width: 11, height: 11 }} />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="space-y-6">
+                    {/* Cover Image Uploader */}
+                    <div>
+                      <input
+                        ref={coverInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingCover}
+                        onChange={handleCoverFileSelect}
+                      />
+
+                      {form.coverImageUrl ? (
+                        <div
+                          style={{
+                            position: 'relative',
+                            borderRadius: '14px',
+                            overflow: 'hidden',
+                            border: '1px solid #E5E7EB',
+                            backgroundColor: '#F3F4F6',
+                            aspectRatio: '16 / 9',
+                            maxHeight: '260px',
+                            width: '100%',
+                          }}
+                        >
+                          <img
+                            src={form.coverImageUrl}
+                            alt="Cover preview"
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                          />
+                          <div
+                            style={{
+                              position: 'absolute',
+                              top: 12,
+                              right: 12,
+                              display: 'flex',
+                              gap: '8px',
+                            }}
+                          >
+                            <button
+                              type="button"
+                              disabled={uploadingCover}
+                              onClick={() => coverInputRef.current?.click()}
+                              style={{
+                                height: '34px',
+                                padding: '0 12px',
+                                borderRadius: '9px',
+                                border: '1px solid rgba(255,255,255,0.4)',
+                                backgroundColor: 'rgba(17,24,39,0.78)',
+                                backdropFilter: 'blur(6px)',
+                                color: '#FFFFFF',
+                                fontSize: '12px',
+                                fontWeight: 600,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <RefreshCw style={{ width: 13, height: 13 }} /> Replace
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setForm((f) => ({ ...f, coverImageUrl: '' }))}
+                              style={{
+                                height: '34px',
+                                padding: '0 10px',
+                                borderRadius: '9px',
+                                border: '1px solid rgba(254,202,202,0.7)',
+                                backgroundColor: 'rgba(220,38,38,0.88)',
+                                color: '#FFFFFF',
+                                fontSize: '12px',
+                                fontWeight: 600,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <Trash2 style={{ width: 13, height: 13 }} /> Remove
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={uploadingCover}
+                          onClick={() => coverInputRef.current?.click()}
+                          style={{
+                            width: '100%',
+                            padding: '32px 20px',
+                            borderRadius: '14px',
+                            border: '1.5px dashed #D1D5DB',
+                            backgroundColor: '#FAFAFA',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '8px',
+                            cursor: uploadingCover ? 'wait' : 'pointer',
+                            transition: 'border-color 0.15s ease, background-color 0.15s ease',
+                          }}
+                        >
+                          {uploadingCover ? (
+                            <>
+                              <Loader style={{ width: 24, height: 24, color: '#111827' }} className="animate-spin" />
+                              <span style={{ fontSize: '13.5px', fontWeight: 600, color: '#374151' }}>Uploading cover image…</span>
+                            </>
+                          ) : (
+                            <>
+                              <div
+                                style={{
+                                  width: 44,
+                                  height: 44,
+                                  borderRadius: '12px',
+                                  backgroundColor: '#FFFFFF',
+                                  border: '1px solid #E5E7EB',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  color: '#111827',
+                                }}
+                              >
+                                <Upload style={{ width: 19, height: 19 }} />
+                              </div>
+                              <div style={{ fontSize: '14px', fontWeight: 600, color: '#111827' }}>
+                                Click to upload cover image
+                              </div>
+                              <div style={{ fontSize: '12px', color: '#6B7280' }}>
+                                Recommended 4:3 or 16:9 ratio · JPG, PNG, WebP up to 5 MB
+                              </div>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Past Work Samples (Art & Design / Photography) */}
+                    {(form.category === 'Art & Design' || form.category === 'Photography') && (
+                      <div style={{ paddingTop: '18px', borderTop: '1px solid #F3F4F6' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+                          <div>
+                            <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#111827' }}>
+                              Past work portfolio <span style={{ fontWeight: 400, color: '#6B7280' }}>(optional)</span>
+                            </div>
+                            <div style={{ fontSize: '12px', color: '#6B7280' }}>
+                              Showcase up to 5 examples from past shoots or designs
+                            </div>
+                          </div>
+                          <span style={{ fontSize: '12px', fontWeight: 600, color: '#4B5563' }}>
+                            {form.portfolioImages.length}/5
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                          {form.portfolioImages.map((url, idx) => {
+                            const isVideo = url.toLowerCase().match(/\.(mp4|webm|ogg|mov)$/) || url.includes('/video/upload/');
+                            return (
+                              <div
+                                key={idx}
+                                style={{
+                                  position: 'relative',
+                                  aspectRatio: '16 / 10',
+                                  borderRadius: '11px',
+                                  overflow: 'hidden',
+                                  border: '1px solid #E5E7EB',
+                                  backgroundColor: '#F3F4F6',
+                                }}
+                              >
+                                {isVideo ? (
+                                  <video src={url} className="w-full h-full object-cover" controls={false} muted loop playsInline autoPlay />
+                                ) : (
+                                  <img src={url} alt={`Sample ${idx + 1}`} className="w-full h-full object-cover" />
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setForm((f) => ({
+                                      ...f,
+                                      portfolioImages: f.portfolioImages.filter((_, i) => i !== idx),
+                                    }))
+                                  }
+                                  style={{
+                                    position: 'absolute',
+                                    top: 6,
+                                    right: 6,
+                                    width: 24,
+                                    height: 24,
+                                    borderRadius: '50%',
+                                    border: 'none',
+                                    backgroundColor: 'rgba(17,24,39,0.75)',
+                                    color: '#FFFFFF',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <X style={{ width: 13, height: 13 }} />
+                                </button>
+                              </div>
+                            );
+                          })}
+
+                          {form.portfolioImages.length < 5 && (
+                            <label
+                              style={{
+                                aspectRatio: '16 / 10',
+                                borderRadius: '11px',
+                                border: '1.5px dashed #D1D5DB',
+                                backgroundColor: '#FAFAFA',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '4px',
+                                cursor: uploadingPortfolio ? 'wait' : 'pointer',
+                                padding: '10px',
+                                textAlign: 'center',
+                              }}
+                            >
+                              {uploadingPortfolio ? (
+                                <Loader style={{ width: 18, height: 18, color: '#111827' }} className="animate-spin" />
+                              ) : (
+                                <>
+                                  <Plus style={{ width: 18, height: 18, color: '#374151' }} />
+                                  <span style={{ fontSize: '12px', fontWeight: 600, color: '#374151' }}>Add sample</span>
+                                </>
+                              )}
+                              <input
+                                type="file"
+                                accept={form.category === 'Photography' ? 'image/*,video/*' : 'image/*'}
+                                multiple
+                                className="hidden"
+                                disabled={uploadingPortfolio}
+                                onChange={async (e) => {
+                                  const files = Array.from(e.target.files || []);
+                                  if (!files.length) return;
+                                  const allowed = 5 - form.portfolioImages.length;
+                                  const toUpload = files.slice(0, allowed);
+                                  setUploadingPortfolio(true);
+                                  try {
+                                    const urls = await Promise.all(toUpload.map(uploadPortfolioImage));
+                                    setForm((f) => ({ ...f, portfolioImages: [...f.portfolioImages, ...urls] }));
+                                  } catch {
+                                    setApiError('Failed to upload one or more portfolio files.');
+                                  } finally {
+                                    setUploadingPortfolio(false);
+                                    e.target.value = '';
+                                  }
+                                }}
+                              />
+                            </label>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </StudioSection>
+
+              {/* ── SECTION 04: Pricing & Delivery (Hidden for SendiYou) ── */}
+              {!isSendiYou && (
+                <StudioSection
+                  stepNum="04"
+                  title="Pricing & Turnaround"
+                  subtitle="Set student-friendly campus rates and realistic delivery timelines"
+                  badge="Required"
+                >
+                  <div className="space-y-6">
+                    {/* Price Input + Quick Presets */}
+                    <div>
+                      <label htmlFor="svc-price" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827', marginBottom: '6px' }}>
+                        Service price (INR) <span style={{ color: '#DC2626' }}>*</span>
+                      </label>
+
+                      <div style={{ position: 'relative' }}>
+                        <span
+                          style={{
+                            position: 'absolute',
+                            left: 14,
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            fontSize: '15px',
+                            fontWeight: 600,
+                            color: '#6B7280',
+                          }}
+                        >
+                          ₹
+                        </span>
+                        <input
+                          id="svc-price"
+                          type="number"
+                          min={minPriceAmount}
+                          style={{
+                            ...inputBaseStyle(!!errors.price),
+                            paddingLeft: '32px',
+                            fontSize: '15px',
+                            fontWeight: 600,
+                          }}
+                          placeholder="499"
+                          value={form.price}
+                          onChange={(e) => {
+                            setForm((f) => ({ ...f, price: e.target.value }));
+                            setErrors((er) => ({ ...er, price: undefined }));
+                          }}
+                        />
+                      </div>
+
+                      {/* Quick Price Chips */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '10px' }}>
+                        <span style={{ fontSize: '11.5px', color: '#6B7280', marginRight: '2px' }}>Quick set:</span>
+                        {pricePresets.map((amt) => {
+                          const active = Number(form.price) === amt;
+                          return (
+                            <button
+                              key={amt}
+                              type="button"
+                              onClick={() => {
+                                setForm((f) => ({ ...f, price: String(amt) }));
+                                setErrors((er) => ({ ...er, price: undefined }));
+                              }}
+                              style={{
+                                height: '28px',
+                                padding: '0 10px',
+                                borderRadius: '999px',
+                                border: active ? '1px solid #111827' : '1px solid #E5E7EB',
+                                backgroundColor: active ? '#111827' : '#FAFAFA',
+                                color: active ? '#FFFFFF' : '#374151',
+                                fontSize: '12px',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ₹{amt.toLocaleString('en-IN')}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {errors.price ? (
+                        <p style={{ margin: '6px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.price}</p>
+                      ) : (
+                        <p style={{ margin: '6px 0 0', fontSize: '12px', color: '#6B7280' }}>
+                          Minimum ₹{minPriceAmount} · Direct UPI & escrow-protected campus checkout supported.
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Negotiable Toggle Row */}
+                    <div
+                      style={{
+                        padding: '14px 16px',
+                        borderRadius: '12px',
+                        backgroundColor: '#FAFAFA',
+                        border: '1px solid #E5E7EB',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '14px',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#111827' }}>Allow price negotiation</div>
+                        <div style={{ fontSize: '12px', color: '#6B7280', marginTop: '2px' }}>
+                          Let students discuss scope and propose a custom quote in order chat before paying
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setForm((f) => ({ ...f, isNegotiable: !f.isNegotiable }))}
+                        aria-pressed={form.isNegotiable}
+                        style={{
+                          width: '46px',
+                          height: '26px',
+                          borderRadius: '999px',
+                          border: 'none',
+                          backgroundColor: form.isNegotiable ? '#111827' : '#D1D5DB',
+                          padding: '3px',
+                          cursor: 'pointer',
+                          position: 'relative',
+                          flexShrink: 0,
+                          transition: 'background-color 0.2s ease',
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: 'block',
+                            width: '20px',
+                            height: '20px',
+                            borderRadius: '50%',
+                            backgroundColor: '#FFFFFF',
+                            transform: form.isNegotiable ? 'translateX(20px)' : 'translateX(0)',
+                            transition: 'transform 0.2s ease',
+                            boxShadow: '0 1px 2px rgba(0,0,0,0.18)',
+                          }}
+                        />
+                      </button>
+                    </div>
+
+                    {/* Delivery Days Pills */}
+                    {!isPlayground && (
+                      <div>
+                        <label htmlFor="svc-delivery" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#111827', marginBottom: '8px' }}>
+                          Estimated delivery time <span style={{ color: '#DC2626' }}>*</span>
+                        </label>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px' }} id="svc-delivery">
+                          {DELIVERY_OPTIONS.map((d) => {
+                            const active = Number(form.deliveryDays) === d;
+                            return (
+                              <button
+                                key={d}
+                                type="button"
+                                onClick={() => {
+                                  setForm((f) => ({ ...f, deliveryDays: String(d) }));
+                                  setErrors((er) => ({ ...er, deliveryDays: undefined }));
+                                }}
+                                style={{
+                                  height: '36px',
+                                  padding: '0 13px',
+                                  borderRadius: '10px',
+                                  border: active ? '1.5px solid #111827' : '1px solid #D1D5DB',
+                                  backgroundColor: active ? '#111827' : '#FFFFFF',
+                                  color: active ? '#FFFFFF' : '#374151',
+                                  fontSize: '12.5px',
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                  transition: 'all 0.15s ease',
+                                }}
+                              >
+                                {d} {d === 1 ? 'day' : 'days'}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {errors.deliveryDays && (
+                          <p style={{ margin: '6px 0 0', fontSize: '12px', fontWeight: 500, color: '#DC2626' }}>{errors.deliveryDays}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </StudioSection>
+              )}
+
+              {/* ── SECTION 05: Discovery Tags ── */}
+              <StudioSection
+                stepNum={isSendiYou ? '04' : '05'}
+                title="Search & Discovery Tags"
+                subtitle="Add up to 8 keywords so students searching Browse find your listing"
+                badge={`${form.tags.length}/8 tags`}
+              >
+                {form.tags.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px', marginBottom: '12px' }}>
+                    {form.tags.map((t) => (
+                      <span
+                        key={t}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '5px 11px',
+                          borderRadius: '999px',
+                          backgroundColor: '#111827',
+                          color: '#FFFFFF',
+                          fontSize: '12.5px',
+                          fontWeight: 500,
+                        }}
+                      >
+                        #{t}
+                        <button
+                          type="button"
+                          onClick={() => removeTag(t)}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: '#9CA3AF',
+                            padding: 0,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                          }}
+                        >
+                          <X style={{ width: 13, height: 13 }} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: '8px' }}>
                   <input
-                    type="checkbox"
-                    className="w-4 h-4 rounded accent-stripe-purple"
-                    checked={form.isNegotiable}
-                    onChange={e => setForm(f => ({ ...f, isNegotiable: e.target.checked }))}
+                    id="svc-tag-input"
+                    type="text"
+                    style={inputBaseStyle(false)}
+                    placeholder="Type a keyword and press Enter (e.g. react, notes, portrait)…"
+                    value={tagInput}
+                    onChange={(e) => setTagInput(e.target.value)}
+                    onKeyDown={handleTagKey}
+                    disabled={form.tags.length >= 8}
                   />
-                  <span className="text-sm font-medium text-stripe-slate group-hover:text-stripe-purple transition-colors">
-                    Negotiable Price
-                  </span>
-                </label>
-                <p className="text-xs text-stripe-muted mt-1 ml-6">
-                  Allow buyers to request a custom price in the order chat.
-                </p>
-              </div>
-
-              {/* Delivery */}
-              {form.category !== 'Playground' && (
-                <div>
-                  <label htmlFor="svc-delivery" className="form-label flex items-center gap-2 mb-3">
-                    <Clock className="h-4 w-4 text-stripe-purple" />
-                    <span>Delivery Time <span className="text-red-500">*</span></span>
-                  </label>
-                  <select
-                    id="svc-delivery"
-                    className="stripe-input cursor-pointer"
-                    value={form.deliveryDays}
-                    onChange={e => {
-                      setForm(f => ({ ...f, deliveryDays: e.target.value }));
-                      setErrors(er => ({ ...er, deliveryDays: undefined }));
+                  <button
+                    type="button"
+                    onClick={addTag}
+                    disabled={!tagInput.trim() || form.tags.length >= 8}
+                    style={{
+                      height: '44px',
+                      padding: '0 16px',
+                      borderRadius: '10px',
+                      border: '1px solid #D1D5DB',
+                      backgroundColor: '#FFFFFF',
+                      color: '#111827',
+                      fontSize: '13.5px',
+                      fontWeight: 600,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      cursor: !tagInput.trim() || form.tags.length >= 8 ? 'not-allowed' : 'pointer',
+                      opacity: !tagInput.trim() || form.tags.length >= 8 ? 0.5 : 1,
+                      flexShrink: 0,
                     }}
                   >
-                    <option value="">Select days…</option>
-                    {DELIVERY_OPTIONS.map(d => (
-                      <option key={d} value={d}>{d} day{d !== 1 ? 's' : ''}</option>
-                    ))}
-                  </select>
-                  {errors.deliveryDays && <p className="mt-1.5 text-xs text-red-500 font-medium">{errors.deliveryDays}</p>}
-                </div>
-              )}
-            </div>
-          </div>
-          )}
-
-          {/* ── Tags ── */}
-          <div className="stripe-card bg-white p-6">
-            <label className="form-label flex items-center gap-2 mb-3">
-              <Zap className="h-4 w-4 text-stripe-purple" />
-              <span>Tags <span className="text-stripe-muted font-normal">(optional, max 8)</span></span>
-            </label>
-            <div className="flex gap-2 flex-wrap mb-3">
-              {form.tags.map(t => (
-                <span key={t}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full"
-                  style={{ background: '#635BFF15', color: '#635BFF' }}>
-                  #{t}
-                  <button type="button" onClick={() => removeTag(t)}
-                    className="hover:text-red-500 transition-colors">
-                    <X className="h-3 w-3" />
+                    <Plus style={{ width: 15, height: 15 }} /> Add
                   </button>
-                </span>
-              ))}
-            </div>
-            <div className="flex gap-2">
-              <input
-                id="svc-tag-input"
-                type="text"
-                className="stripe-input"
-                placeholder="python, react, calculus… (press Enter or comma)"
-                value={tagInput}
-                onChange={e => setTagInput(e.target.value)}
-                onKeyDown={handleTagKey}
-                disabled={form.tags.length >= 8}
-              />
-              <button
-                type="button"
-                onClick={addTag}
-                disabled={!tagInput.trim() || form.tags.length >= 8}
-                className="btn-outline shrink-0 px-4"
-              >
-                <Plus className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="mt-1.5 text-xs text-stripe-muted">Tags help students find your service faster.</p>
-          </div>
+                </div>
 
-          {/* ── Live Preview ── */}
-          {(form.title || form.category) && (
-            <div className="stripe-card bg-white p-6">
-              <p className="text-xs font-bold uppercase tracking-widest text-stripe-muted mb-4">Live Preview</p>
+                {form.tags.length < 8 && suggestedTags.length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '12px' }}>
+                    <span style={{ fontSize: '11.5px', color: '#6B7280' }}>Suggested:</span>
+                    {suggestedTags.slice(0, 6).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => addSpecificTag(st)}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '999px',
+                          border: '1px solid #E5E7EB',
+                          backgroundColor: '#FAFAFA',
+                          color: '#4B5563',
+                          fontSize: '11.5px',
+                          fontWeight: 500,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        + {st}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </StudioSection>
+
+              {/* ── Action Bar ── */}
               <div
-                className="rounded-xl p-5 border"
                 style={{
-                  background: selCat ? catBg[selCat.value] : '#F6F9FC',
-                  borderColor: selCat ? `${selCat.color}33` : '#E6EBF1',
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid #E5E7EB',
+                  borderRadius: '16px',
+                  padding: '16px 20px',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: editId ? 'space-between' : 'flex-end',
+                  gap: '12px',
                 }}
               >
-                {form.coverImageUrl && (
-                  form.coverImageUrl.endsWith('.json') ? (
-                    <div className="w-full max-h-48 flex items-center justify-center rounded-xl bg-slate-50 border border-slate-100 p-4">
-                      <LottieUrlRenderer url={form.coverImageUrl} className="w-32 h-32" />
-                    </div>
-                  ) : (
-                    <img src={form.coverImageUrl} alt="Cover"
-                      className="w-full max-h-48 object-cover rounded-xl" />
-                  )
+                {editId && (
+                  <button
+                    type="button"
+                    onClick={() => setShowDeleteModal(true)}
+                    disabled={submitting || deletingEditService}
+                    style={{
+                      height: '42px',
+                      padding: '0 15px',
+                      borderRadius: '10px',
+                      border: '1px solid #FECACA',
+                      backgroundColor: '#FEF2F2',
+                      color: '#DC2626',
+                      fontSize: '13.5px',
+                      fontWeight: 600,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Trash2 style={{ width: 15, height: 15 }} /> Remove Service
+                  </button>
                 )}
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-bold px-3 py-1 rounded-full"
-                    style={{ color: selCat?.color || '#635BFF', background: `${selCat?.color || '#635BFF'}15` }}>
-                    {form.category || 'Category'}
-                  </span>
-                  {form.price && (
-                    <span className="font-bold text-stripe-slate">₹{Number(form.price).toLocaleString('en-IN')}</span>
-                  )}
-                </div>
-                <h3 className="font-bold text-stripe-slate text-base leading-snug mb-2">
-                  {form.title || 'Your service title will appear here'}
-                </h3>
-                {form.description && (
-                  <p className="text-stripe-muted text-sm line-clamp-2">{form.description}</p>
-                )}
-                <div className="mt-3 flex items-center gap-2 pt-3 border-t border-stripe-border">
-                  <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold"
-                    style={{ background: selCat?.color || '#635BFF' }}>
-                    {user.name?.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
-                  </div>
-                  <div>
-                    <div className="text-xs font-semibold text-stripe-slate">{user.name}</div>
-                    <div className="text-xs text-stripe-muted">{user.department || 'Student'}</div>
-                  </div>
-                  {form.deliveryDays && (
-                    <span className="ml-auto text-xs text-stripe-muted flex items-center gap-1">
-                      <Clock className="h-3 w-3" /> {form.deliveryDays}d delivery
-                    </span>
-                  )}
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginLeft: 'auto' }}>
+                  <Link
+                    to="/dashboard"
+                    style={{
+                      height: '42px',
+                      padding: '0 16px',
+                      borderRadius: '10px',
+                      border: '1px solid #D1D5DB',
+                      backgroundColor: '#FFFFFF',
+                      color: '#374151',
+                      fontSize: '13.5px',
+                      fontWeight: 600,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      textDecoration: 'none',
+                    }}
+                  >
+                    Cancel
+                  </Link>
+
+                  <button
+                    type="submit"
+                    id="post-service-submit"
+                    disabled={submitting || success}
+                    style={{
+                      height: '42px',
+                      padding: '0 22px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      backgroundColor: '#111827',
+                      color: '#FFFFFF',
+                      fontSize: '14px',
+                      fontWeight: 600,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '7px',
+                      cursor: submitting || success ? 'wait' : 'pointer',
+                      opacity: submitting || success ? 0.7 : 1,
+                    }}
+                  >
+                    {submitting ? (
+                      <>
+                        <Loader style={{ width: 15, height: 15 }} className="animate-spin" />
+                        {editId ? 'Saving…' : 'Publishing…'}
+                      </>
+                    ) : success ? (
+                      <>
+                        <CheckCircle2 style={{ width: 15, height: 15 }} />
+                        {editId ? 'Saved!' : 'Published!'}
+                      </>
+                    ) : (
+                      <>
+                        <Zap style={{ width: 15, height: 15 }} />
+                        {editId ? 'Save Changes' : 'Publish Service'}
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
             </div>
-          )}
 
-          {/* ── Submit ── */}
-          <div className="flex items-center gap-4 justify-end">
-            <Link to="/dashboard" className="btn-ghost text-stripe-muted hover:text-stripe-steel">
-              Cancel
-            </Link>
-            <button
-              type="submit"
-              id="post-service-submit"
-              disabled={submitting || success}
-              className="btn-primary px-8 py-3.5 text-base"
-            >
-              {submitting
-                ? <><Loader className="h-4 w-4 animate-spin" /> {editId ? 'Saving…' : 'Publishing…'}</>
-                : success
-                  ? <><CheckCircle className="h-4 w-4" /> {editId ? 'Saved!' : 'Published!'}</>
-                  : <><Zap className="h-4 w-4" /> {editId ? 'Save Changes' : 'Post Service'}</>
-              }
-            </button>
+            {/* ══════════ RIGHT COLUMN: STICKY LIVE CARD PREVIEW (5 cols) ══════════ */}
+            <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-5">
+
+              {/* Live Marketplace Card Preview */}
+              <div
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid #E5E7EB',
+                  borderRadius: '16px',
+                  padding: '20px',
+                  boxShadow: '0 1px 2px rgba(0, 0, 0, 0.025)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#111827', letterSpacing: '0.02em', textTransform: 'uppercase' }}>
+                    Live Marketplace Preview
+                  </span>
+                  <span style={{ fontSize: '11.5px', color: '#6B7280' }}>Updates as you type</span>
+                </div>
+
+                {/* Authentic Cosen Service Card */}
+                <div
+                  style={{
+                    borderRadius: '14px',
+                    border: '1px solid #E5E7EB',
+                    backgroundColor: '#FFFFFF',
+                    overflow: 'hidden',
+                    boxShadow: '0 8px 24px -12px rgba(0, 0, 0, 0.08)',
+                  }}
+                >
+                  {/* Cover Media */}
+                  <div
+                    style={{
+                      aspectRatio: '4 / 3',
+                      backgroundColor: isSendiYou ? '#FFF1F2' : '#F3F4F6',
+                      position: 'relative',
+                      overflow: 'hidden',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {form.coverImageUrl ? (
+                      form.coverImageUrl.endsWith('.json') ? (
+                        <div style={{ width: '132px', height: '132px' }}>
+                          <LottieUrlRenderer url={form.coverImageUrl} className="w-full h-full" />
+                        </div>
+                      ) : (
+                        <img
+                          src={form.coverImageUrl}
+                          alt="Live preview"
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                      )
+                    ) : (
+                      <div style={{ textAlign: 'center', padding: '20px', color: '#9CA3AF' }}>
+                        <div
+                          style={{
+                            width: 48,
+                            height: 48,
+                            borderRadius: '14px',
+                            backgroundColor: '#FFFFFF',
+                            border: '1px solid #E5E7EB',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            margin: '0 auto 8px',
+                            color: isSendiYou ? '#BE185D' : '#374151',
+                          }}
+                        >
+                          <SelCatIcon style={{ width: 22, height: 22 }} />
+                        </div>
+                        <div style={{ fontSize: '12px', fontWeight: 500, color: '#6B7280' }}>
+                          {isSendiYou ? 'Select an animation' : 'Cover image preview'}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Top-left Category Pill */}
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: 10,
+                        left: 10,
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        backgroundColor: 'rgba(255,255,255,0.94)',
+                        color: '#111827',
+                        border: '1px solid rgba(229,231,235,0.8)',
+                        backdropFilter: 'blur(4px)',
+                      }}
+                    >
+                      {form.category || 'Select category'}
+                      {form.subCategory ? ` · ${form.subCategory}` : ''}
+                    </span>
+
+                    {/* Top-right Badge */}
+                    {(form.isNegotiable || isSendiYou) && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: 10,
+                          right: 10,
+                          fontSize: '10.5px',
+                          fontWeight: 600,
+                          padding: '3.5px 9px',
+                          borderRadius: '999px',
+                          backgroundColor: isSendiYou ? '#FFF1F2' : '#FFFBEB',
+                          color: isSendiYou ? '#BE185D' : '#B45309',
+                          border: `1px solid ${isSendiYou ? '#FECDD3' : '#FDE68A'}`,
+                        }}
+                      >
+                        {isSendiYou ? 'Free Match' : 'Negotiable'}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Card Body */}
+                  <div style={{ padding: '16px' }}>
+                    {/* Seller Identity Row */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                      {isSendiYou && form.identityHidden ? (
+                        <div
+                          style={{
+                            width: 24,
+                            height: 24,
+                            borderRadius: '50%',
+                            backgroundColor: '#FFE4E6',
+                            color: '#BE185D',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <EyeOff style={{ width: 12, height: 12 }} />
+                        </div>
+                      ) : user.avatar?.url ? (
+                        <img
+                          src={user.avatar.url}
+                          alt={user.name}
+                          style={{ width: 24, height: 24, borderRadius: '50%', objectFit: 'cover' }}
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            width: 24,
+                            height: 24,
+                            borderRadius: '50%',
+                            backgroundColor: '#111827',
+                            color: '#FFFFFF',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          {userInitials}
+                        </div>
+                      )}
+
+                      <span style={{ fontSize: '12.5px', fontWeight: 500, color: '#374151' }}>
+                        {isSendiYou ? form.displayName || 'Anonymous Alias' : user.name}
+                      </span>
+                      {!(isSendiYou && form.identityHidden) && (
+                        <BadgeCheck style={{ width: 14, height: 14, color: '#059669' }} />
+                      )}
+                    </div>
+
+                    {/* Title */}
+                    <h3
+                      style={{
+                        fontFamily: FONT_STACK,
+                        fontSize: '15px',
+                        fontWeight: 600,
+                        color: form.title.trim() ? '#111827' : '#9CA3AF',
+                        margin: '0 0 6px',
+                        lineHeight: 1.4,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {form.title.trim() || 'Your service title will appear here…'}
+                    </h3>
+
+                    {/* Description Snippet */}
+                    <p
+                      style={{
+                        fontSize: '12.5px',
+                        color: '#6B7280',
+                        margin: '0 0 12px',
+                        lineHeight: 1.45,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {form.description.trim() || 'A concise preview of what you deliver and how students benefit.'}
+                    </p>
+
+                    {/* Tags Preview */}
+                    {form.tags.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginBottom: '12px' }}>
+                        {form.tags.slice(0, 3).map((t) => (
+                          <span
+                            key={t}
+                            style={{
+                              fontSize: '11px',
+                              fontWeight: 500,
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              backgroundColor: '#F3F4F6',
+                              color: '#4B5563',
+                            }}
+                          >
+                            #{t}
+                          </span>
+                        ))}
+                        {form.tags.length > 3 && (
+                          <span style={{ fontSize: '11px', color: '#6B7280', padding: '2px 4px' }}>
+                            +{form.tags.length - 3}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Price & Delivery Footer */}
+                    <div
+                      style={{
+                        paddingTop: '12px',
+                        borderTop: '1px solid #F3F4F6',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: '#6B7280' }}>
+                        <Clock style={{ width: 13, height: 13 }} />
+                        {isSendiYou
+                          ? form.connectionType === 'group'
+                            ? `Up to ${form.groupSize} peers`
+                            : '1-on-1 connection'
+                          : isPlayground
+                            ? form.gameName || 'Campus match'
+                            : form.deliveryDays
+                              ? `${form.deliveryDays}d delivery`
+                              : 'Delivery time'}
+                      </span>
+
+                      <span style={{ fontSize: '16px', fontWeight: 700, color: '#111827' }}>
+                        {isSendiYou
+                          ? 'Free'
+                          : form.price
+                            ? `₹${Number(form.price).toLocaleString('en-IN')}`
+                            : '₹—'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Readiness Checklist + Seller Guidance */}
+              <div
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid #E5E7EB',
+                  borderRadius: '16px',
+                  padding: '20px',
+                  boxShadow: '0 1px 2px rgba(0, 0, 0, 0.025)',
+                }}
+              >
+                <h3 style={{ fontSize: '13.5px', fontWeight: 600, color: '#111827', margin: '0 0 12px' }}>
+                  Pre-publish checklist
+                </h3>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                  {checklistItems.map((item, idx) => (
+                    <div key={idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span
+                          style={{
+                            width: 18,
+                            height: 18,
+                            borderRadius: '50%',
+                            backgroundColor: item.done ? '#ECFDF5' : '#F3F4F6',
+                            border: `1px solid ${item.done ? '#A7F3D0' : '#D1D5DB'}`,
+                            color: item.done ? '#059669' : 'transparent',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <CheckCircle2 style={{ width: 12, height: 12 }} />
+                        </span>
+                        <span
+                          style={{
+                            fontSize: '13px',
+                            fontWeight: item.done ? 500 : 400,
+                            color: item.done ? '#111827' : '#6B7280',
+                          }}
+                        >
+                          {item.label}
+                        </span>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 500,
+                          color: item.done ? '#059669' : item.required ? '#9CA3AF' : '#6B7280',
+                        }}
+                      >
+                        {item.done ? 'Ready' : item.required ? 'Required' : 'Optional'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div
+                  style={{
+                    marginTop: '16px',
+                    paddingTop: '14px',
+                    borderTop: '1px solid #F3F4F6',
+                    fontSize: '12px',
+                    color: '#6B7280',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <strong style={{ color: '#374151', fontWeight: 600 }}>Seller tip:</strong> Listings with a real sample cover image and clear turnaround days get booked significantly faster by campus peers.
+                </div>
+              </div>
+            </div>
+
           </div>
         </form>
       </div>
 
-      {/* ── Role Upgrade Modal ── */}
-      {showRoleUpgradeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-stripe-slate/40 backdrop-blur-sm" onClick={() => !upgradingRole && setShowRoleUpgradeModal(false)} />
-          <div className="relative bg-white rounded-2xl shadow-xl max-w-md w-full p-8 text-center animate-in fade-in zoom-in-95 duration-200">
-            <div className="w-16 h-16 rounded-full bg-stripe-purple/10 flex items-center justify-center mx-auto mb-5">
-              <Trophy className="h-8 w-8 text-stripe-purple" />
+      {/* ── Remove Service Modal (Edit Mode) ── */}
+      {showDeleteModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(17,24,39,0.48)', backdropFilter: 'blur(4px)' }}
+          onClick={() => !deletingEditService && setShowDeleteModal(false)}
+        >
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '16px',
+              border: '1px solid #E5E7EB',
+              padding: '28px',
+              width: '100%',
+              maxWidth: '400px',
+              fontFamily: FONT_STACK,
+              boxShadow: '0 24px 48px -12px rgba(0,0,0,0.2)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: '10px',
+                  backgroundColor: '#FEF2F2',
+                  border: '1px solid #FECACA',
+                  color: '#DC2626',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <AlertTriangle style={{ width: 20, height: 20 }} />
+              </div>
+              <div>
+                <h3 style={{ fontSize: '17px', fontWeight: 700, color: '#111827', margin: 0 }}>
+                  Remove service from Cosen?
+                </h3>
+                <p style={{ fontSize: '12.5px', color: '#6B7280', margin: '2px 0 0' }}>
+                  This permanently removes your listing
+                </p>
+              </div>
             </div>
-            <h3 className="font-display font-bold text-stripe-slate text-xl mb-2">
-              Upgrade to Seller
-            </h3>
-            <p className="text-stripe-muted text-sm mb-8 leading-relaxed">
-              To post standard services and earn money on Cosen, you need to upgrade your account role to <strong className="text-stripe-slate font-semibold">Student + Seller</strong>.
-              <br/><br/>
-              It's free, instant, and lets you both hire and sell!
+
+            <p style={{ fontSize: '14px', color: '#4B5563', lineHeight: 1.55, margin: '0 0 22px' }}>
+              Students will no longer be able to find or order{' '}
+              <strong style={{ color: '#111827', fontWeight: 600 }}>{form.title || 'this service'}</strong>.
             </p>
-            
-            <div className="flex items-center gap-3 w-full">
+
+            <div style={{ display: 'flex', gap: '10px' }}>
               <button
                 type="button"
-                onClick={() => setShowRoleUpgradeModal(false)}
-                disabled={upgradingRole}
-                className="btn-outline flex-1 py-3"
+                disabled={deletingEditService}
+                onClick={() => setShowDeleteModal(false)}
+                style={{
+                  flex: 1,
+                  height: '42px',
+                  borderRadius: '10px',
+                  border: '1px solid #D1D5DB',
+                  backgroundColor: '#FFFFFF',
+                  color: '#374151',
+                  fontSize: '14px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={handleUpgradeRole}
-                disabled={upgradingRole}
-                className="btn-primary flex-1 py-3 justify-center"
+                disabled={deletingEditService}
+                onClick={handleDeleteCurrentService}
+                style={{
+                  flex: 1,
+                  height: '42px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: '#DC2626',
+                  color: '#FFFFFF',
+                  fontSize: '14px',
+                  fontWeight: 600,
+                  cursor: deletingEditService ? 'wait' : 'pointer',
+                  opacity: deletingEditService ? 0.65 : 1,
+                }}
               >
-                {upgradingRole ? <Loader className="w-5 h-5 animate-spin" /> : 'Upgrade & Post'}
+                {deletingEditService ? 'Removing…' : 'Remove Service'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Role Upgrade Modal (DESIGN.md v2.0) ── */}
+      {showRoleUpgradeModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(17,24,39,0.48)', backdropFilter: 'blur(4px)' }}
+          onClick={() => !upgradingRole && setShowRoleUpgradeModal(false)}
+        >
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '18px',
+              border: '1px solid #E5E7EB',
+              padding: '30px',
+              width: '100%',
+              maxWidth: '420px',
+              fontFamily: FONT_STACK,
+              textAlign: 'center',
+              boxShadow: '0 24px 48px -12px rgba(0,0,0,0.2)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: '14px',
+                backgroundColor: '#F3F4F6',
+                border: '1px solid #E5E7EB',
+                color: '#111827',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 16px',
+              }}
+            >
+              <Trophy style={{ width: 22, height: 22 }} />
+            </div>
+            <h3 style={{ fontSize: '19px', fontWeight: 700, color: '#111827', margin: '0 0 8px' }}>
+              Enable Seller Mode
+            </h3>
+            <p style={{ fontSize: '14px', color: '#6B7280', lineHeight: 1.55, margin: '0 0 24px' }}>
+              To publish paid campus services, your account will be upgraded to{' '}
+              <strong style={{ color: '#111827', fontWeight: 600 }}>Student + Seller</strong> so you can both hire peers and earn.
+            </p>
+
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button
+                type="button"
+                disabled={upgradingRole}
+                onClick={() => setShowRoleUpgradeModal(false)}
+                style={{
+                  flex: 1,
+                  height: '42px',
+                  borderRadius: '10px',
+                  border: '1px solid #D1D5DB',
+                  backgroundColor: '#FFFFFF',
+                  color: '#374151',
+                  fontSize: '14px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={upgradingRole}
+                onClick={handleUpgradeRole}
+                style={{
+                  flex: 1,
+                  height: '42px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: '#111827',
+                  color: '#FFFFFF',
+                  fontSize: '14px',
+                  fontWeight: 600,
+                  cursor: upgradingRole ? 'wait' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {upgradingRole ? <Loader style={{ width: 16, height: 16 }} className="animate-spin" /> : 'Upgrade & Publish'}
               </button>
             </div>
           </div>

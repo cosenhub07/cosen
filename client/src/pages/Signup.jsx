@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ChevronRight, CheckCircle, AlertCircle, Loader,
-  User, BookOpen, GraduationCap, Code, Palette, UtensilsCrossed,
-  Camera, Music, ArrowLeft, Shield, Eye, EyeOff, Mail, Lock, UserCircle, Trophy, Phone,
+  BookOpen, GraduationCap, Code, Palette, UtensilsCrossed,
+  Camera, Music, ArrowLeft, Eye, EyeOff, Trophy, Check, Briefcase,
 } from 'lucide-react';
 import { GoogleLogin } from '@react-oauth/google';
 import useAuthStore from '../store/authStore';
@@ -20,9 +20,9 @@ const getPasswordStrength = (pw) => {
   if (/[A-Z]/.test(pw)) score++;
   if (/[0-9]/.test(pw)) score++;
   if (/[^A-Za-z0-9]/.test(pw)) score++;
-  if (score <= 1) return { score, label: 'Weak',   color: '#EF4444' };
-  if (score <= 3) return { score, label: 'Medium', color: '#F59E0B' };
-  return               { score, label: 'Strong', color: '#10B981' };
+  if (score <= 1) return { score, label: 'Weak',   color: '#DC2626' };
+  if (score <= 3) return { score, label: 'Medium', color: '#D97706' };
+  return               { score, label: 'Strong', color: '#059669' };
 };
 
 const DEPARTMENTS = [
@@ -36,22 +36,34 @@ const DEPARTMENTS = [
 const YEARS = ['1st Year', '2nd Year', '3rd Year', '4th Year', 'Postgraduate'];
 
 const ROLES = [
-  { id: 'buyer',  label: 'I want to hire', desc: 'Find campus talent for projects & assignments', icon: User, color: '#00D4AA' },
-  { id: 'seller', label: 'I want to earn',  desc: 'Offer my skills and services to classmates',    icon: GraduationCap, color: '#635BFF' },
-  { id: 'both',   label: 'Both',            desc: 'Hire and offer services as needed',              icon: CheckCircle, color: '#F59E0B' },
+  {
+    id: 'student',
+    label: 'Only as a student',
+    sublabel: 'Explore, hire & connect on campus',
+    desc: 'Find verified seniors & classmates for assignments, projects, food sharing, or join SendiYou connections.',
+    icon: GraduationCap,
+  },
+  {
+    id: 'both',
+    label: 'As a student + seller both',
+    tag: 'Recommended',
+    sublabel: 'Hire peers + earn money from your skills',
+    desc: 'Everything in the student account, plus you can post your own services, play in Playground, and get paid to your UPI.',
+    icon: Briefcase,
+  },
 ];
 
 const SKILL_OPTIONS = [
-  { label: 'Coding & Dev',   icon: Code,     id: 'coding' },
-  { label: 'Art & Design',   icon: Palette,  id: 'design' },
+  { label: 'Coding & Dev',   icon: Code,            id: 'coding' },
+  { label: 'Art & Design',   icon: Palette,         id: 'design' },
   { label: 'Food & Cooking', icon: UtensilsCrossed, id: 'food' },
-  { label: 'Study Help',     icon: BookOpen, id: 'study' },
-  { label: 'Photography',    icon: Camera,   id: 'photography' },
-  { label: 'Playground',     icon: Trophy,   id: 'playground' },
-  { label: 'Music & More',   icon: Music,    id: 'music' },
+  { label: 'Study Help',     icon: BookOpen,        id: 'study' },
+  { label: 'Photography',    icon: Camera,          id: 'photography' },
+  { label: 'Playground',     icon: Trophy,          id: 'playground' },
+  { label: 'Music & More',   icon: Music,           id: 'music' },
 ];
 
-const STEPS = ['Account', 'Your Profile', 'Interests'];
+const FONT_STACK = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 
 export default function Signup() {
   const navigate = useNavigate();
@@ -66,7 +78,7 @@ export default function Signup() {
   const [profile, setProfile] = useState({ department: '', yearOfStudy: '', bio: '', gender: '' });
 
   /* ── Step 3 ── */
-  const [role, setRole]     = useState('');
+  const [role, setRole]     = useState('both');
   const [skills, setSkills] = useState([]);
 
   const [localError,   setLocalError]   = useState('');
@@ -74,7 +86,12 @@ export default function Signup() {
   const [agreed,       setAgreed]       = useState(false);
   const [showPolicy,   setShowPolicy]   = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [checkingStep, setCheckingStep] = useState(false);
   const [fieldErrors,  setFieldErrors]  = useState({ name: '', email: '', phone: '', password: '' });
+
+  const firstName = form.name.trim().split(' ')[0] || '';
+  const campusDomain = form.email.includes('@') ? form.email.split('@')[1] : '';
+  const isValidEduEmail = EDU_REGEX.test(form.email.trim());
 
   const handleChange = (e) => {
     clearError();
@@ -111,7 +128,6 @@ export default function Signup() {
   const toggleSkill = (id) =>
     setSkills(s => s.includes(id) ? s.filter(x => x !== id) : [...s, id]);
 
-  /* ── Step 1 validation ── */
   const validateStep1 = () => {
     const errors = {
       name:     !form.name.trim() ? 'Full name is required.'
@@ -130,13 +146,16 @@ export default function Signup() {
   const nextStep = async () => {
     if (step === 1) {
       if (validateStep1()) return;
-      
-      const res = await checkUser(form.email, null);
-      if (res.success) {
-        if (res.emailTaken) {
+
+      setCheckingStep(true);
+      try {
+        const res = await checkUser(form.email, null);
+        if (res.success && res.emailTaken) {
           setFieldErrors(f => ({ ...f, email: 'An account with this email already exists.' }));
           return;
         }
+      } finally {
+        setCheckingStep(false);
       }
     }
 
@@ -158,9 +177,12 @@ export default function Signup() {
     setStep(s => s + 1);
   };
 
-  /* ── Final submit ── */
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!role) {
+      setLocalError('Please choose how you plan to use Cosen.');
+      return;
+    }
     if (!agreed) {
       setLocalError('Please read and agree to the Privacy Policy before creating your account.');
       return;
@@ -176,8 +198,8 @@ export default function Signup() {
     };
     const result = await register(payload);
     if (result.success) {
-      setSuccess(result.message || 'Account created! Redirecting…');
-      setTimeout(() => navigate('/browse'), 1500);
+      setSuccess(result.message || 'Verification OTP sent! Redirecting…');
+      setTimeout(() => navigate('/verify-email'), 1000);
     } else {
       const raw = result.message || '';
       if (raw.toLowerCase().includes('already exists')) {
@@ -204,175 +226,359 @@ export default function Signup() {
 
   const displayError = localError || error;
 
-  /* ── Field style helper ── */
-  const inputStyle = (field) => ({
-    borderColor: fieldErrors[field] ? '#F87171' : '#E2E8F0',
-    boxShadow:   fieldErrors[field] ? '0 0 0 3px rgba(248,113,113,0.15)' : undefined,
+  const baseInputStyle = (hasErr) => ({
+    fontFamily: FONT_STACK,
+    width: '100%',
+    height: '46px',
+    padding: '0 14px',
+    fontSize: '15px',
+    fontWeight: 400,
+    color: '#111827',
+    backgroundColor: '#FFFFFF',
+    border: hasErr ? '1.5px solid #DC2626' : '1px solid #D1D5DB',
+    borderRadius: '10px',
+    outline: 'none',
+    transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
   });
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: '#F8FAFC' }}>
-      
-      {/* Top Navigation Bar */}
-      <header style={{ padding: '1.5rem 2rem', display: 'flex', justifyContent: 'center' }}>
-        <BrandLogo size="lg" />
+    <div
+      style={{
+        minHeight: '100vh',
+        backgroundColor: '#FAFAFA',
+        fontFamily: FONT_STACK,
+        color: '#111827',
+        display: 'flex',
+        flexDirection: 'column',
+        WebkitFontSmoothing: 'antialiased',
+      }}
+    >
+      {/* Clean top bar */}
+      <header
+        style={{
+          width: '100%',
+          maxWidth: '960px',
+          margin: '0 auto',
+          padding: '24px 20px 12px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <BrandLogo size="md" />
+        <Link
+          to="/login"
+          id="signup-to-login"
+          style={{
+            fontFamily: FONT_STACK,
+            fontSize: '14px',
+            fontWeight: 500,
+            color: '#4B5563',
+            textDecoration: 'none',
+          }}
+        >
+          Have an account? <span style={{ color: '#111827', fontWeight: 600 }}>Log in</span>
+        </Link>
       </header>
 
-      <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', paddingBottom: '3rem' }}>
-        <div style={{ width: '100%', maxWidth: '480px' }}>
-          
-          <div style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
-            <h1 style={{ fontFamily: 'Inter, sans-serif', fontSize: '1.875rem', fontWeight: 800, color: '#0F172A', margin: '0 0 0.5rem', letterSpacing: '-0.02em' }}>
-              Create your free account
-            </h1>
-            <p style={{ fontSize: '0.95rem', color: '#64748B', margin: 0 }}>
-              Join your campus marketplace · Step {step} of {STEPS.length}
-            </p>
+      {/* Centered content column */}
+      <main
+        style={{
+          flex: 1,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '16px 16px 48px',
+        }}
+      >
+        <div style={{ width: '100%', maxWidth: '460px' }}>
+
+          {/* Instagram/Threads-style 3-segment story progress bar */}
+          <div style={{ marginBottom: '20px' }}>
+            <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
+              {[1, 2, 3].map((idx) => {
+                const activeOrDone = step >= idx;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={step <= idx}
+                    onClick={() => step > idx && setStep(idx)}
+                    aria-label={`Step ${idx}`}
+                    style={{
+                      flex: 1,
+                      height: '4px',
+                      borderRadius: '999px',
+                      border: 'none',
+                      padding: 0,
+                      cursor: step > idx ? 'pointer' : 'default',
+                      backgroundColor: activeOrDone ? '#111827' : '#E5E7EB',
+                      transition: 'background-color 0.25s ease',
+                    }}
+                  />
+                );
+              })}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '12px', fontWeight: 500, color: '#6B7280' }}>
+                Step {step} of 3
+              </span>
+              <span style={{ fontSize: '12px', fontWeight: 500, color: '#6B7280' }}>
+                {step === 1 && 'Takes ~45 seconds'}
+                {step === 2 && 'Almost there'}
+                {step === 3 && 'Final step'}
+              </span>
+            </div>
           </div>
 
-          {/* Step indicator */}
-          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '2.5rem' }}>
-            {STEPS.map((label, i) => {
-              const idx = i + 1;
-              const done    = step > idx;
-              const current = step === idx;
-              return (
-                <div key={label} style={{ display: 'flex', alignItems: 'center' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                    <div
-                      style={{
-                        width: 36, height: 36, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        fontSize: '0.85rem', fontWeight: 700, transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                        background: done ? '#0F172A' : current ? '#635BFF' : '#F1F5F9',
-                        color: done || current ? '#fff' : '#94A3B8',
-                        boxShadow: current ? '0 0 0 4px rgba(99,91,255,0.15)' : 'none',
-                      }}
-                    >
-                      {done ? <CheckCircle style={{ width: 18, height: 18 }} /> : idx}
-                    </div>
-                    <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginTop: '0.5rem', fontWeight: 700, color: current ? '#0F172A' : '#94A3B8' }}>
-                      {label}
-                    </span>
-                  </div>
-                  {i < STEPS.length - 1 && (
-                    <div style={{ width: 48, height: 2, margin: '0 12px', marginBottom: '20px', transition: 'all 0.3s', background: done ? '#0F172A' : '#F1F5F9' }} />
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          {/* Crisp surface card */}
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '16px',
+              border: '1px solid #E5E7EB',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.03), 0 10px 30px -10px rgba(0,0,0,0.04)',
+              padding: '32px 28px',
+            }}
+          >
+            {/* Dynamic conversational headline (Personalized psychology) */}
+            <div style={{ marginBottom: '24px' }}>
+              <h1
+                style={{
+                  fontFamily: FONT_STACK,
+                  fontSize: '24px',
+                  fontWeight: 700,
+                  color: '#111827',
+                  letterSpacing: '-0.025em',
+                  lineHeight: 1.25,
+                  margin: '0 0 6px 0',
+                }}
+              >
+                {step === 1 && 'Join your campus on Cosen'}
+                {step === 2 && (firstName ? `Nice to meet you, ${firstName}` : 'Build your campus profile')}
+                {step === 3 && 'How do you plan to use Cosen?'}
+              </h1>
+              <p
+                style={{
+                  fontFamily: FONT_STACK,
+                  fontSize: '14px',
+                  fontWeight: 400,
+                  color: '#6B7280',
+                  lineHeight: 1.5,
+                  margin: 0,
+                }}
+              >
+                {step === 1 && 'Sign up with your official college email to connect with verified students.'}
+                {step === 2 && 'Your batchmates and seniors see this card when you chat or collaborate.'}
+                {step === 3 && 'Pick how you want to start. You can switch or upgrade anytime.'}
+              </p>
+            </div>
 
-          {/* Card */}
-          <div style={{ background: '#fff', borderRadius: '1.5rem', padding: '2.5rem', boxShadow: '0 10px 40px -10px rgba(0,0,0,0.04), 0 1px 3px rgba(0,0,0,0.02)', border: '1px solid #E2E8F0' }}>
-            
-            {/* Success */}
+            {/* Success Banner */}
             {success && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#ECFDF5', border: '1px solid #A7F3D0', color: '#059669', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1.5rem', fontSize: '0.875rem' }}>
-                <CheckCircle style={{ width: 18, height: 18, flexShrink: 0 }} /> {success}
-              </div>
-            )}
-            
-            {/* Error */}
-            {displayError && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#FEF2F2', border: '1px solid #FECACA', color: '#DC2626', borderRadius: '0.75rem', padding: '1rem', marginBottom: '1.5rem', fontSize: '0.875rem' }}>
-                <AlertCircle style={{ width: 18, height: 18, flexShrink: 0 }} /> {displayError}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  background: '#ECFDF5',
+                  border: '1px solid #A7F3D0',
+                  color: '#065F46',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  marginBottom: '20px',
+                  fontSize: '13.5px',
+                  fontWeight: 500,
+                }}
+              >
+                <CheckCircle style={{ width: 17, height: 17, flexShrink: 0, color: '#059669' }} />
+                <span>{success}</span>
               </div>
             )}
 
-            {/* ══ STEP 1 — Account ══ */}
+            {/* Error Banner */}
+            {displayError && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  background: '#FEF2F2',
+                  border: '1px solid #FECACA',
+                  color: '#991B1B',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  marginBottom: '20px',
+                  fontSize: '13.5px',
+                  fontWeight: 500,
+                }}
+              >
+                <AlertCircle style={{ width: 17, height: 17, flexShrink: 0, color: '#DC2626' }} />
+                <span>{displayError}</span>
+              </div>
+            )}
+
+            {/* ══════════════════════════════════════════════════
+                STEP 1 — ACCOUNT CREDENTIALS
+               ══════════════════════════════════════════════════ */}
             {step === 1 && (
-              <>
-                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1.5rem' }}>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '18px' }}>
                   <GoogleLogin
                     onSuccess={handleGoogleSuccess}
                     onError={() => setLocalError('Google sign-up was cancelled or failed. Please try again.')}
                   />
                 </div>
-                
-                <div style={{ display: 'flex', alignItems: 'center', fontSize: '0.75rem', color: '#94A3B8', marginBottom: '1.5rem', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>
-                  <div style={{ flex: 1, height: '1px', background: '#F1F5F9' }} />
-                  <span style={{ margin: '0 1rem' }}>or sign up with email</span>
-                  <div style={{ flex: 1, height: '1px', background: '#F1F5F9' }} />
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    margin: '18px 0',
+                    color: '#9CA3AF',
+                    fontSize: '12px',
+                    fontWeight: 500,
+                  }}
+                >
+                  <div style={{ flex: 1, height: '1px', backgroundColor: '#E5E7EB' }} />
+                  <span style={{ padding: '0 12px' }}>or continue with college email</span>
+                  <div style={{ flex: 1, height: '1px', backgroundColor: '#E5E7EB' }} />
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   {/* Full Name */}
                   <div>
-                    <label htmlFor="signup-name" style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.5rem' }}>Full Name</label>
-                    <div style={{ position: 'relative' }}>
-                      <UserCircle style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', width: 18, height: 18, color: fieldErrors.name ? '#EF4444' : '#94A3B8', pointerEvents: 'none' }} />
-                      <input
-                        id="signup-name" type="text" name="name"
-                        placeholder="Ankit Rajput"
-                        className="stripe-input"
-                        style={{ ...inputStyle('name'), paddingLeft: '2.75rem', background: '#FAFBFF', fontSize: '0.95rem' }}
-                        value={form.name}
-                        onChange={handleChange}
-                        onBlur={handleBlur1}
-                        autoFocus
-                      />
-                    </div>
-                    {fieldErrors.name
-                      ? <p style={{ fontSize: '0.75rem', marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: 4, color: '#EF4444', fontWeight: 500 }}><AlertCircle style={{ width: 12, height: 12, flexShrink: 0 }} /> {fieldErrors.name}</p>
-                      : <p style={{ fontSize: '0.75rem', marginTop: '0.5rem', color: '#94A3B8' }}>Your real name (shown on your profile)</p>
-                    }
+                    <label
+                      htmlFor="signup-name"
+                      style={{
+                        display: 'block',
+                        fontSize: '13.5px',
+                        fontWeight: 500,
+                        color: '#374151',
+                        marginBottom: '6px',
+                      }}
+                    >
+                      Full name
+                    </label>
+                    <input
+                      id="signup-name"
+                      type="text"
+                      name="name"
+                      placeholder="Ankit Rajput"
+                      style={baseInputStyle(Boolean(fieldErrors.name))}
+                      value={form.name}
+                      onChange={handleChange}
+                      onBlur={handleBlur1}
+                      autoFocus
+                    />
+                    {fieldErrors.name && (
+                      <p style={{ fontSize: '12.5px', color: '#DC2626', margin: '5px 0 0', fontWeight: 500 }}>
+                        {fieldErrors.name}
+                      </p>
+                    )}
                   </div>
 
                   {/* University Email */}
                   <div>
-                    <label htmlFor="signup-email" style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.5rem' }}>University Email</label>
-                    <div style={{ position: 'relative' }}>
-                      <Mail style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', width: 18, height: 18, color: fieldErrors.email ? '#EF4444' : '#94A3B8', pointerEvents: 'none' }} />
-                      <input
-                        id="signup-email" type="email" name="email"
-                        placeholder="ankit@university.ac.in"
-                        className="stripe-input"
-                        style={{ ...inputStyle('email'), paddingLeft: '2.75rem', background: '#FAFBFF', fontSize: '0.95rem' }}
-                        value={form.email}
-                        onChange={handleChange}
-                        onBlur={handleBlur1}
-                      />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                      <label
+                        htmlFor="signup-email"
+                        style={{
+                          fontSize: '13.5px',
+                          fontWeight: 500,
+                          color: '#374151',
+                        }}
+                      >
+                        College email
+                      </label>
+                      {isValidEduEmail && (
+                        <span
+                          style={{
+                            fontSize: '11.5px',
+                            fontWeight: 600,
+                            color: '#059669',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                        >
+                          <Check style={{ width: 13, height: 13 }} /> {campusDomain} verified
+                        </span>
+                      )}
                     </div>
-                    {fieldErrors.email
-                      ? <p style={{ fontSize: '0.75rem', marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: 4, color: '#EF4444', fontWeight: 500 }}><AlertCircle style={{ width: 12, height: 12, flexShrink: 0 }} /> {fieldErrors.email}</p>
-                      : <p style={{ fontSize: '0.75rem', marginTop: '0.5rem', color: '#94A3B8' }}>Must end in .edu or .ac.in</p>
-                    }
+                    <input
+                      id="signup-email"
+                      type="email"
+                      name="email"
+                      placeholder="name@college.ac.in"
+                      style={baseInputStyle(Boolean(fieldErrors.email))}
+                      value={form.email}
+                      onChange={handleChange}
+                      onBlur={handleBlur1}
+                    />
+                    {fieldErrors.email ? (
+                      <p style={{ fontSize: '12.5px', color: '#DC2626', margin: '5px 0 0', fontWeight: 500 }}>
+                        {fieldErrors.email}
+                      </p>
+                    ) : (
+                      <p style={{ fontSize: '12px', color: '#6B7280', margin: '5px 0 0' }}>
+                        Use your .edu or .ac.in address so we know you&apos;re a student.
+                      </p>
+                    )}
                   </div>
 
                   {/* Phone Number */}
                   <div>
-                    <label htmlFor="signup-phone" style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.5rem' }}>Phone Number</label>
-                    <div style={{ position: 'relative' }}>
-                      <Phone style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', width: 18, height: 18, color: fieldErrors.phone ? '#EF4444' : '#94A3B8', pointerEvents: 'none' }} />
-                      <input
-                        id="signup-phone" type="tel" name="phone"
-                        placeholder="e.g. 9876543210"
-                        className="stripe-input"
-                        style={{ ...inputStyle('phone'), paddingLeft: '2.75rem', background: '#FAFBFF', fontSize: '0.95rem' }}
-                        value={form.phone}
-                        onChange={handleChange}
-                        onBlur={handleBlur1}
-                      />
-                    </div>
-                    {fieldErrors.phone
-                      ? <p style={{ fontSize: '0.75rem', marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: 4, color: '#EF4444', fontWeight: 500 }}><AlertCircle style={{ width: 12, height: 12, flexShrink: 0 }} /> {fieldErrors.phone}</p>
-                      : <p style={{ fontSize: '0.75rem', marginTop: '0.5rem', color: '#94A3B8' }}>Please add your valid phone number because our team is verifying it later.</p>
-                    }
+                    <label
+                      htmlFor="signup-phone"
+                      style={{
+                        display: 'block',
+                        fontSize: '13.5px',
+                        fontWeight: 500,
+                        color: '#374151',
+                        marginBottom: '6px',
+                      }}
+                    >
+                      Mobile number
+                    </label>
+                    <input
+                      id="signup-phone"
+                      type="tel"
+                      name="phone"
+                      placeholder="10-digit mobile number"
+                      style={baseInputStyle(Boolean(fieldErrors.phone))}
+                      value={form.phone}
+                      onChange={handleChange}
+                      onBlur={handleBlur1}
+                    />
+                    {fieldErrors.phone && (
+                      <p style={{ fontSize: '12.5px', color: '#DC2626', margin: '5px 0 0', fontWeight: 500 }}>
+                        {fieldErrors.phone}
+                      </p>
+                    )}
                   </div>
 
                   {/* Password */}
                   <div>
-                    <label htmlFor="signup-password" style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#0F172A', marginBottom: '0.5rem' }}>Password</label>
+                    <label
+                      htmlFor="signup-password"
+                      style={{
+                        display: 'block',
+                        fontSize: '13.5px',
+                        fontWeight: 500,
+                        color: '#374151',
+                        marginBottom: '6px',
+                      }}
+                    >
+                      Password
+                    </label>
                     <div style={{ position: 'relative' }}>
-                      <Lock style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', width: 18, height: 18, color: fieldErrors.password ? '#EF4444' : '#94A3B8', pointerEvents: 'none' }} />
                       <input
                         id="signup-password"
                         type={showPassword ? 'text' : 'password'}
                         name="password"
-                        placeholder="Min. 8 characters"
-                        className="stripe-input"
-                        style={{ ...inputStyle('password'), paddingLeft: '2.75rem', paddingRight: '2.75rem', background: '#FAFBFF', fontSize: '0.95rem' }}
+                        placeholder="At least 8 characters"
+                        style={{ ...baseInputStyle(Boolean(fieldErrors.password)), paddingRight: '42px' }}
                         value={form.password}
                         onChange={handleChange}
                         onBlur={handleBlur1}
@@ -381,302 +587,608 @@ export default function Signup() {
                         type="button"
                         tabIndex={-1}
                         onClick={() => setShowPassword(s => !s)}
-                        style={{ position: 'absolute', right: '0.75rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', padding: '0.25rem', color: '#94A3B8', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                        style={{
+                          position: 'absolute',
+                          right: '10px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          background: 'none',
+                          border: 'none',
+                          padding: '4px',
+                          cursor: 'pointer',
+                          color: '#6B7280',
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
                       >
-                        {showPassword ? <EyeOff style={{ width: 18, height: 18 }} /> : <Eye style={{ width: 18, height: 18 }} />}
+                        {showPassword ? <EyeOff style={{ width: 17, height: 17 }} /> : <Eye style={{ width: 17, height: 17 }} />}
                       </button>
                     </div>
 
-                    {/* Password strength bar */}
+                    {/* Subtle password strength meter */}
                     {form.password && (() => {
                       const s = getPasswordStrength(form.password);
                       return (
-                        <div style={{ marginTop: '0.5rem' }}>
-                          <div style={{ display: 'flex', gap: 4, marginBottom: 4 }}>
-                            {[1,2,3,4,5].map(i => (
-                              <div key={i} style={{ flex: 1, height: 4, borderRadius: 2, transition: 'all 0.3s', background: i <= s.score ? s.color : '#F1F5F9' }} />
+                        <div style={{ marginTop: '8px' }}>
+                          <div style={{ display: 'flex', gap: '4px', marginBottom: '4px' }}>
+                            {[1, 2, 3, 4, 5].map(i => (
+                              <div
+                                key={i}
+                                style={{
+                                  flex: 1,
+                                  height: '3px',
+                                  borderRadius: '999px',
+                                  backgroundColor: i <= s.score ? s.color : '#E5E7EB',
+                                  transition: 'background-color 0.2s ease',
+                                }}
+                              />
                             ))}
                           </div>
-                          <p style={{ fontSize: '0.75rem', fontWeight: 600, color: s.color, margin: 0 }}>
+                          <p style={{ fontSize: '12px', fontWeight: 500, color: s.color, margin: 0 }}>
                             {s.label} password
-                            {s.score <= 1 && <span style={{ color: '#94A3B8', fontWeight: 400 }}> — try adding numbers, capitals, or symbols</span>}
                           </p>
                         </div>
                       );
                     })()}
 
-                    {fieldErrors.password
-                      ? <p style={{ fontSize: '0.75rem', marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: 4, color: '#EF4444', fontWeight: 500 }}><AlertCircle style={{ width: 12, height: 12, flexShrink: 0 }} /> {fieldErrors.password}</p>
-                      : !form.password && <p style={{ fontSize: '0.75rem', marginTop: '0.5rem', color: '#94A3B8' }}>Minimum 8 characters</p>
-                    }
+                    {fieldErrors.password && (
+                      <p style={{ fontSize: '12.5px', color: '#DC2626', margin: '5px 0 0', fontWeight: 500 }}>
+                        {fieldErrors.password}
+                      </p>
+                    )}
                   </div>
 
-                  <button id="signup-next" type="button" onClick={nextStep}
+                  <button
+                    id="signup-next"
+                    type="button"
+                    onClick={nextStep}
+                    disabled={checkingStep}
                     style={{
-                      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
-                      background: '#0F172A', color: '#fff', fontWeight: 700, fontSize: '1rem',
-                      padding: '0.875rem', borderRadius: '0.75rem', border: 'none', cursor: 'pointer',
-                      transition: 'all 0.2s', marginTop: '0.5rem',
+                      fontFamily: FONT_STACK,
+                      marginTop: '6px',
+                      width: '100%',
+                      height: '46px',
+                      backgroundColor: '#111827',
+                      color: '#FFFFFF',
+                      border: 'none',
+                      borderRadius: '10px',
+                      fontSize: '15px',
+                      fontWeight: 600,
+                      cursor: checkingStep ? 'not-allowed' : 'pointer',
+                      opacity: checkingStep ? 0.7 : 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      transition: 'background-color 0.15s ease',
                     }}
-                    onMouseEnter={e => { e.currentTarget.style.background = '#334155'; e.currentTarget.style.transform = 'translateY(-1px)'; }}
-                    onMouseLeave={e => { e.currentTarget.style.background = '#0F172A'; e.currentTarget.style.transform = 'translateY(0)'; }}
                   >
-                    Continue <ChevronRight style={{ width: 18, height: 18 }} />
-                  </button>
-                </div>
-
-                <div style={{ textAlign: 'center', marginTop: '2rem' }}>
-                  <p style={{ fontSize: '0.9rem', color: '#64748B', margin: 0 }}>
-                    Already have an account?{' '}
-                    <Link to="/login" id="signup-to-login" style={{ fontWeight: 700, color: '#0F172A', textDecoration: 'none' }}
-                      onMouseEnter={e => e.currentTarget.style.textDecoration = 'underline'}
-                      onMouseLeave={e => e.currentTarget.style.textDecoration = 'none'}
-                    >Sign in</Link>
-                  </p>
-                </div>
-              </>
-            )}
-
-
-            {/* ══ STEP 2 — Your Profile ══ */}
-            {step === 2 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', padding: '1rem', borderRadius: '0.75rem' }}>
-                  <p style={{ fontSize: '0.85rem', color: '#475569', margin: 0, lineHeight: 1.5 }}>
-                    <span style={{ fontWeight: 600, color: '#0F172A' }}>Why we ask:</span> This helps classmates know who they're working with, building trust and speeding up transactions.
-                  </p>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 700, color: '#0F172A', marginBottom: '0.75rem' }}>Department / Major</label>
-                  <div style={{ position: 'relative' }}>
-                    <select
-                      className="stripe-input"
-                      value={profile.department}
-                      onChange={e => setProfile(p => ({ ...p, department: e.target.value }))}
-                      style={{ background: '#fff', cursor: 'pointer', fontSize: '0.95rem', padding: '0.875rem 1rem', appearance: 'none' }}
-                    >
-                      <option value="" disabled>Select your department…</option>
-                      {DEPARTMENTS.map(d => <option key={d} value={d}>{d}</option>)}
-                    </select>
-                    <ChevronRight style={{ position: 'absolute', right: '1rem', top: '50%', transform: 'translateY(-50%) rotate(90deg)', width: 16, height: 16, color: '#94A3B8', pointerEvents: 'none' }} />
-                  </div>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 700, color: '#0F172A', marginBottom: '0.75rem' }}>Year of Study</label>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-                    {YEARS.map(y => (
-                      <button key={y} type="button"
-                        onClick={() => setProfile(p => ({ ...p, yearOfStudy: y }))}
-                        style={{
-                          padding: '0.5rem 1rem', borderRadius: '100px', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s',
-                          border: profile.yearOfStudy === y ? '1px solid #0F172A' : '1px solid #E2E8F0',
-                          background: profile.yearOfStudy === y ? '#0F172A' : '#fff',
-                          color: profile.yearOfStudy === y ? '#fff' : '#475569',
-                        }}
-                        onMouseEnter={e => { if (profile.yearOfStudy !== y) { e.currentTarget.style.background = '#F8FAFC'; e.currentTarget.style.borderColor = '#CBD5E1'; } }}
-                        onMouseLeave={e => { if (profile.yearOfStudy !== y) { e.currentTarget.style.background = '#fff'; e.currentTarget.style.borderColor = '#E2E8F0'; } }}
-                      >{y}</button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 700, color: '#0F172A', marginBottom: '0.75rem' }}>Gender</label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                    {[
-                      { value: 'Male', emoji: '👨', label: 'Male' },
-                      { value: 'Female', emoji: '👩', label: 'Female' },
-                      { value: 'Other', emoji: '🌈', label: 'Other' },
-                      { value: 'Prefer not to say', emoji: '🔒', label: 'Prefer not to say' },
-                    ].map(({ value, emoji, label }) => (
-                      <button
-                        key={value}
-                        type="button"
-                        onClick={() => { setProfile(p => ({ ...p, gender: value })); setLocalError(''); }}
-                        style={{
-                          padding: '0.75rem', borderRadius: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.75rem', cursor: 'pointer', transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)', fontSize: '0.9rem', fontWeight: 600,
-                          border: profile.gender === value ? '2px solid #0F172A' : '2px solid transparent',
-                          background: profile.gender === value ? '#F8FAFC' : '#F1F5F9',
-                          color: profile.gender === value ? '#0F172A' : '#475569',
-                        }}
-                        onMouseEnter={e => { if (profile.gender !== value) e.currentTarget.style.background = '#E2E8F0'; }}
-                        onMouseLeave={e => { if (profile.gender !== value) e.currentTarget.style.background = '#F1F5F9'; }}
-                      >
-                        <span style={{ fontSize: '1.2rem', filter: profile.gender !== value ? 'grayscale(100%) opacity(70%)' : 'none' }}>{emoji}</span>
-                        <span>{label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 700, color: '#0F172A', marginBottom: '0.5rem' }}>
-                    Short Bio <span style={{ color: '#94A3B8', fontWeight: 500 }}>(optional)</span>
-                  </label>
-                  <textarea
-                    rows={3}
-                    className="stripe-input resize-none"
-                    placeholder="e.g. CSE 3rd year, love solving DSA problems and building web projects…"
-                    value={profile.bio}
-                    onChange={e => setProfile(p => ({ ...p, bio: e.target.value }))}
-                    style={{ background: '#fff', fontSize: '0.95rem', padding: '0.875rem 1rem' }}
-                  />
-                </div>
-
-                <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem' }}>
-                  <button type="button" onClick={() => setStep(1)}
-                    style={{ flex: '0 0 auto', padding: '0.875rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: '#fff', border: '1px solid #E2E8F0', borderRadius: '0.75rem', color: '#475569', fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s' }}
-                    onMouseEnter={e => { e.currentTarget.style.background = '#F8FAFC'; e.currentTarget.style.color = '#0F172A'; }}
-                    onMouseLeave={e => { e.currentTarget.style.background = '#fff'; e.currentTarget.style.color = '#475569'; }}
-                  >
-                    <ArrowLeft style={{ width: 18, height: 18 }} />
-                  </button>
-                  <button type="button" onClick={nextStep}
-                    style={{ flex: 1, padding: '0.875rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: '#0F172A', border: 'none', borderRadius: '0.75rem', color: '#fff', fontWeight: 700, fontSize: '1rem', cursor: 'pointer', transition: 'all 0.2s' }}
-                    onMouseEnter={e => { e.currentTarget.style.background = '#334155'; e.currentTarget.style.transform = 'translateY(-1px)'; }}
-                    onMouseLeave={e => { e.currentTarget.style.background = '#0F172A'; e.currentTarget.style.transform = 'translateY(0)'; }}
-                  >
-                    Continue <ChevronRight style={{ width: 18, height: 18 }} />
+                    {checkingStep ? (
+                      <><Loader style={{ width: 17, height: 17 }} className="animate-spin" /> Checking…</>
+                    ) : (
+                      <>Continue <ChevronRight style={{ width: 17, height: 17 }} /></>
+                    )}
                   </button>
                 </div>
               </div>
             )}
 
-            {/* ══ STEP 3 — Interests ══ */}
-            {step === 3 && (
-              <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
-                
-                {/* Role picker */}
-                <div>
-                  <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0F172A', margin: '0 0 1rem 0' }}>How do you plan to use Cosen?</h3>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                    {ROLES.map(r => (
-                      <button key={r.id} type="button"
-                        onClick={() => setRole(r.id)}
+            {/* ══════════════════════════════════════════════════
+                STEP 2 — LIVE CAMPUS ID PREVIEW & PROFILE
+               ══════════════════════════════════════════════════ */}
+            {step === 2 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+
+                {/* Live Psychological "Campus Card" Mirror — updates as student clicks */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '12px',
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    backgroundColor: '#F9FAFB',
+                    border: '1px solid #E5E7EB',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '40px',
+                      height: '40px',
+                      borderRadius: '50%',
+                      backgroundColor: '#111827',
+                      color: '#FFFFFF',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '14px',
+                      fontWeight: 600,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {(form.name || 'S').trim().charAt(0).toUpperCase()}
+                  </div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <span
                         style={{
-                          display: 'flex', alignItems: 'flex-start', gap: '1rem', padding: '1rem', borderRadius: '1rem', textAlign: 'left', cursor: 'pointer', transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                          border: role === r.id ? `2px solid ${r.color}` : '2px solid transparent',
-                          background: role === r.id ? `${r.color}0A` : '#F1F5F9',
+                          fontSize: '14px',
+                          fontWeight: 600,
+                          color: '#111827',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
                         }}
-                        onMouseEnter={e => { if (role !== r.id) e.currentTarget.style.background = '#E2E8F0'; }}
-                        onMouseLeave={e => { if (role !== r.id) e.currentTarget.style.background = '#F1F5F9'; }}
                       >
-                        <div style={{ width: 40, height: 40, borderRadius: '0.75rem', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, background: role === r.id ? r.color : '#fff', boxShadow: role === r.id ? 'none' : '0 1px 3px rgba(0,0,0,0.1)' }}>
-                          <r.icon style={{ width: 20, height: 20, color: role === r.id ? '#fff' : '#64748B' }} />
-                        </div>
-                        <div style={{ flex: 1, paddingTop: '0.1rem' }}>
-                          <div style={{ fontSize: '0.95rem', fontWeight: 800, color: role === r.id ? '#0F172A' : '#334155' }}>{r.label}</div>
-                          <div style={{ fontSize: '0.8rem', color: '#64748B', marginTop: '0.2rem' }}>{r.desc}</div>
-                        </div>
-                        {role === r.id && (
-                          <div style={{ width: 20, height: 20, borderRadius: '50%', background: r.color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: '0.1rem' }}>
-                            <CheckCircle style={{ width: 12, height: 12, color: '#fff' }} />
-                          </div>
-                        )}
-                      </button>
-                    ))}
+                        {form.name || 'Your Name'}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 500,
+                          color: '#059669',
+                          backgroundColor: '#ECFDF5',
+                          padding: '1px 7px',
+                          borderRadius: '999px',
+                        }}
+                      >
+                        Verified Student
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '12.5px',
+                        color: '#6B7280',
+                        marginTop: '2px',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {profile.department || 'Select department'} · {profile.yearOfStudy || 'Select year'}
+                    </div>
                   </div>
                 </div>
 
-                {/* Skills multi-select */}
+                {/* Department */}
                 <div>
-                  <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0F172A', margin: '0 0 1rem 0' }}>
-                    What are your interests? <span style={{ color: '#94A3B8', fontWeight: 500, fontSize: '0.9rem' }}>(select any)</span>
-                  </h3>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))', gap: '0.5rem' }}>
-                    {SKILL_OPTIONS.map(s => {
-                      const active = skills.includes(s.id);
+                  <label
+                    style={{
+                      display: 'block',
+                      fontSize: '13.5px',
+                      fontWeight: 500,
+                      color: '#374151',
+                      marginBottom: '6px',
+                    }}
+                  >
+                    Department / Major
+                  </label>
+                  <select
+                    value={profile.department}
+                    onChange={e => { setProfile(p => ({ ...p, department: e.target.value })); setLocalError(''); }}
+                    style={{
+                      ...baseInputStyle(false),
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <option value="" disabled>Select your department…</option>
+                    {DEPARTMENTS.map(d => <option key={d} value={d}>{d}</option>)}
+                  </select>
+                </div>
+
+                {/* Year of Study */}
+                <div>
+                  <label
+                    style={{
+                      display: 'block',
+                      fontSize: '13.5px',
+                      fontWeight: 500,
+                      color: '#374151',
+                      marginBottom: '8px',
+                    }}
+                  >
+                    Year of study
+                  </label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {YEARS.map(y => {
+                      const active = profile.yearOfStudy === y;
                       return (
-                        <button key={s.id} type="button" onClick={() => toggleSkill(s.id)}
+                        <button
+                          key={y}
+                          type="button"
+                          onClick={() => { setProfile(p => ({ ...p, yearOfStudy: y })); setLocalError(''); }}
                           style={{
-                            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem', padding: '0.875rem 0.5rem', borderRadius: '0.75rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                            border: active ? '2px solid #0F172A' : '2px solid transparent',
-                            background: active ? '#F8FAFC' : '#F1F5F9',
-                            color: active ? '#0F172A' : '#64748B',
+                            fontFamily: FONT_STACK,
+                            padding: '8px 14px',
+                            borderRadius: '999px',
+                            fontSize: '13px',
+                            fontWeight: 500,
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease',
+                            border: active ? '1.5px solid #111827' : '1px solid #D1D5DB',
+                            backgroundColor: active ? '#111827' : '#FFFFFF',
+                            color: active ? '#FFFFFF' : '#374151',
                           }}
-                          onMouseEnter={e => { if (!active) e.currentTarget.style.background = '#E2E8F0'; }}
-                          onMouseLeave={e => { if (!active) e.currentTarget.style.background = '#F1F5F9'; }}
                         >
-                          <s.icon style={{ width: 20, height: 20, color: active ? '#0F172A' : '#94A3B8' }} />
-                          <span style={{ textAlign: 'center', lineHeight: 1.2 }}>{s.label}</span>
+                          {y}
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* ── Privacy Policy Agreement ── */}
+                {/* Gender */}
+                <div>
+                  <label
+                    style={{
+                      display: 'block',
+                      fontSize: '13.5px',
+                      fontWeight: 500,
+                      color: '#374151',
+                      marginBottom: '8px',
+                    }}
+                  >
+                    Gender
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                    {[
+                      { value: 'Male', label: 'Male' },
+                      { value: 'Female', label: 'Female' },
+                      { value: 'Other', label: 'Other' },
+                      { value: 'Prefer not to say', label: 'Prefer not to say' },
+                    ].map(({ value, label }) => {
+                      const active = profile.gender === value;
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => { setProfile(p => ({ ...p, gender: value })); setLocalError(''); }}
+                          style={{
+                            fontFamily: FONT_STACK,
+                            height: '42px',
+                            padding: '0 14px',
+                            borderRadius: '10px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            cursor: 'pointer',
+                            fontSize: '13.5px',
+                            fontWeight: 500,
+                            transition: 'all 0.15s ease',
+                            border: active ? '1.5px solid #111827' : '1px solid #D1D5DB',
+                            backgroundColor: active ? '#F9FAFB' : '#FFFFFF',
+                            color: active ? '#111827' : '#374151',
+                          }}
+                        >
+                          <span>{label}</span>
+                          {active && <Check style={{ width: 15, height: 15, color: '#111827' }} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Short Bio */}
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                    <label style={{ fontSize: '13.5px', fontWeight: 500, color: '#374151' }}>
+                      One-line intro <span style={{ color: '#9CA3AF', fontWeight: 400 }}>(optional)</span>
+                    </label>
+                    <span style={{ fontSize: '12px', color: '#9CA3AF' }}>{profile.bio.length}/160</span>
+                  </div>
+                  <textarea
+                    rows={2}
+                    maxLength={160}
+                    placeholder="e.g. Building web apps, down for hackathons & late-night coffee"
+                    value={profile.bio}
+                    onChange={e => setProfile(p => ({ ...p, bio: e.target.value }))}
+                    style={{
+                      ...baseInputStyle(false),
+                      height: 'auto',
+                      padding: '10px 14px',
+                      resize: 'none',
+                      lineHeight: 1.45,
+                    }}
+                  />
+                </div>
+
+                {/* Nav buttons */}
+                <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
+                  <button
+                    type="button"
+                    onClick={() => { setLocalError(''); setStep(1); }}
+                    style={{
+                      fontFamily: FONT_STACK,
+                      height: '46px',
+                      padding: '0 16px',
+                      borderRadius: '10px',
+                      border: '1px solid #D1D5DB',
+                      backgroundColor: '#FFFFFF',
+                      color: '#374151',
+                      fontSize: '14px',
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <ArrowLeft style={{ width: 16, height: 16 }} /> Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={nextStep}
+                    style={{
+                      fontFamily: FONT_STACK,
+                      flex: 1,
+                      height: '46px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      backgroundColor: '#111827',
+                      color: '#FFFFFF',
+                      fontSize: '15px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    Continue <ChevronRight style={{ width: 17, height: 17 }} />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* ══════════════════════════════════════════════════
+                STEP 3 — ROLE SELECTION & INTERESTS
+               ══════════════════════════════════════════════════ */}
+            {step === 3 && (
+              <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+
+                {/* Two crisp role options: "Only as a student" vs "As a student + seller both" */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {ROLES.map((r) => {
+                    const active = role === r.id;
+                    const Icon = r.icon;
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        id={`signup-role-${r.id}`}
+                        onClick={() => { setRole(r.id); setLocalError(''); }}
+                        style={{
+                          fontFamily: FONT_STACK,
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '16px',
+                          borderRadius: '12px',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease',
+                          border: active ? '2px solid #111827' : '1px solid #E5E7EB',
+                          backgroundColor: active ? '#F9FAFB' : '#FFFFFF',
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '14px',
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: '38px',
+                            height: '38px',
+                            borderRadius: '10px',
+                            backgroundColor: active ? '#111827' : '#F3F4F6',
+                            color: active ? '#FFFFFF' : '#4B5563',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                            marginTop: '1px',
+                          }}
+                        >
+                          <Icon style={{ width: 19, height: 19 }} />
+                        </div>
+
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '15px', fontWeight: 600, color: '#111827' }}>
+                              {r.label}
+                            </span>
+                            {r.tag && (
+                              <span
+                                style={{
+                                  fontSize: '11px',
+                                  fontWeight: 600,
+                                  color: '#4F46E5',
+                                  backgroundColor: '#EEF2FF',
+                                  padding: '2px 8px',
+                                  borderRadius: '999px',
+                                }}
+                              >
+                                {r.tag}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '13px', fontWeight: 500, color: '#374151', marginTop: '2px' }}>
+                            {r.sublabel}
+                          </div>
+                          <p style={{ fontSize: '12.5px', fontWeight: 400, color: '#6B7280', margin: '6px 0 0', lineHeight: 1.45 }}>
+                            {r.desc}
+                          </p>
+                        </div>
+
+                        {/* Clean radio dot */}
+                        <div
+                          style={{
+                            width: '20px',
+                            height: '20px',
+                            borderRadius: '50%',
+                            border: active ? '6px solid #111827' : '1.5px solid #D1D5DB',
+                            backgroundColor: '#FFFFFF',
+                            flexShrink: 0,
+                            marginTop: '3px',
+                            transition: 'all 0.15s ease',
+                          }}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Interests chips (Instagram/Pinterest pill style) */}
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                    <label style={{ fontSize: '13.5px', fontWeight: 500, color: '#374151' }}>
+                      Pick topics you care about <span style={{ color: '#9CA3AF', fontWeight: 400 }}>(optional)</span>
+                    </label>
+                    {skills.length > 0 && (
+                      <span style={{ fontSize: '12px', fontWeight: 500, color: '#4B5563' }}>
+                        {skills.length} selected
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {SKILL_OPTIONS.map(s => {
+                      const active = skills.includes(s.id);
+                      const Icon = s.icon;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => toggleSkill(s.id)}
+                          style={{
+                            fontFamily: FONT_STACK,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '8px 13px',
+                            borderRadius: '999px',
+                            fontSize: '13px',
+                            fontWeight: 500,
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease',
+                            border: active ? '1.5px solid #111827' : '1px solid #D1D5DB',
+                            backgroundColor: active ? '#111827' : '#FFFFFF',
+                            color: active ? '#FFFFFF' : '#374151',
+                          }}
+                        >
+                          <Icon style={{ width: 14, height: 14 }} />
+                          <span>{s.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Agreement checkbox */}
                 <label
                   style={{
-                    display: 'flex', alignItems: 'flex-start', gap: '1rem', cursor: 'pointer', padding: '1rem', borderRadius: '1rem', transition: 'all 0.2s',
-                    border: agreed ? '1px solid #10B981' : '1px solid #E2E8F0',
-                    background: agreed ? '#ECFDF5' : '#FAFBFF',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '12px',
+                    cursor: 'pointer',
+                    padding: '12px 14px',
+                    borderRadius: '10px',
+                    border: agreed ? '1px solid #111827' : '1px solid #E5E7EB',
+                    backgroundColor: '#F9FAFB',
                   }}
                 >
-                  <div style={{ position: 'relative', marginTop: 2, flexShrink: 0 }}>
-                    <input
-                      type="checkbox"
-                      id="signup-agree"
-                      checked={agreed}
-                      onChange={e => { setAgreed(e.target.checked); setLocalError(''); }}
-                      style={{ position: 'absolute', opacity: 0, width: 0, height: 0 }}
-                    />
-                    <div
-                      style={{
-                        width: 22, height: 22, borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s',
-                        border: agreed ? '2px solid #10B981' : '2px solid #CBD5E1',
-                        background: agreed ? '#10B981' : '#fff',
-                      }}
-                    >
-                      {agreed && <CheckCircle style={{ width: 14, height: 14, color: '#fff' }} />}
-                    </div>
-                  </div>
-                  <div style={{ fontSize: '0.8rem', lineHeight: 1.5, color: '#475569' }}>
-                    I have read and agree to Cosen's{' '}
+                  <input
+                    type="checkbox"
+                    id="signup-agree"
+                    checked={agreed}
+                    onChange={e => { setAgreed(e.target.checked); setLocalError(''); }}
+                    style={{
+                      width: '17px',
+                      height: '17px',
+                      marginTop: '2px',
+                      accentColor: '#111827',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span style={{ fontSize: '12.5px', lineHeight: 1.5, color: '#4B5563' }}>
+                    I agree to Cosen&apos;s{' '}
                     <button
                       type="button"
                       onClick={e => { e.preventDefault(); setShowPolicy(true); }}
-                      style={{ fontWeight: 700, color: '#0F172A', textDecoration: 'underline', textUnderlineOffset: 2, background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+                      style={{
+                        fontFamily: FONT_STACK,
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                        color: '#111827',
+                        textDecoration: 'underline',
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        cursor: 'pointer',
+                      }}
                     >
                       Privacy Policy &amp; User Agreement
-                    </button>
-                    . I confirm I am a currently enrolled student and that the information I provide is accurate.
-                  </div>
+                    </button>{' '}
+                    and confirm I am currently enrolled at my university.
+                  </span>
                 </label>
 
-                <div style={{ display: 'flex', gap: '0.75rem' }}>
-                  <button type="button" onClick={() => setStep(2)}
-                    style={{ flex: '0 0 auto', padding: '0.875rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: '#fff', border: '1px solid #E2E8F0', borderRadius: '0.75rem', color: '#475569', fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s' }}
-                    onMouseEnter={e => { e.currentTarget.style.background = '#F8FAFC'; e.currentTarget.style.color = '#0F172A'; }}
-                    onMouseLeave={e => { e.currentTarget.style.background = '#fff'; e.currentTarget.style.color = '#475569'; }}
-                  >
-                    <ArrowLeft style={{ width: 18, height: 18 }} />
-                  </button>
-                  <button id="signup-submit" type="submit" disabled={loading || !agreed}
+                {/* Final buttons */}
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button
+                    type="button"
+                    onClick={() => { setLocalError(''); setStep(2); }}
                     style={{
-                      flex: 1, padding: '0.875rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: '#0F172A', border: 'none', borderRadius: '0.75rem', color: '#fff', fontWeight: 700, fontSize: '1rem',
-                      cursor: (loading || !agreed) ? 'not-allowed' : 'pointer', opacity: (loading || !agreed) ? 0.6 : 1, transition: 'all 0.2s'
+                      fontFamily: FONT_STACK,
+                      height: '46px',
+                      padding: '0 16px',
+                      borderRadius: '10px',
+                      border: '1px solid #D1D5DB',
+                      backgroundColor: '#FFFFFF',
+                      color: '#374151',
+                      fontSize: '14px',
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
                     }}
-                    onMouseEnter={e => { if(!loading && agreed) { e.currentTarget.style.background = '#334155'; e.currentTarget.style.transform = 'translateY(-1px)'; } }}
-                    onMouseLeave={e => { if(!loading && agreed) { e.currentTarget.style.background = '#0F172A'; e.currentTarget.style.transform = 'translateY(0)'; } }}
-                    title={!agreed ? 'Please agree to the Privacy Policy first' : ''}
+                  >
+                    <ArrowLeft style={{ width: 16, height: 16 }} /> Back
+                  </button>
+                  <button
+                    id="signup-submit"
+                    type="submit"
+                    disabled={loading || !agreed}
+                    style={{
+                      fontFamily: FONT_STACK,
+                      flex: 1,
+                      height: '46px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      backgroundColor: '#111827',
+                      color: '#FFFFFF',
+                      fontSize: '15px',
+                      fontWeight: 600,
+                      cursor: (loading || !agreed) ? 'not-allowed' : 'pointer',
+                      opacity: (loading || !agreed) ? 0.5 : 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      transition: 'opacity 0.15s ease',
+                    }}
                   >
                     {loading
-                      ? <><Loader style={{ width: 18, height: 18 }} className="animate-spin" /> Creating account…</>
-                      : <>Finish &amp; Enter <ChevronRight style={{ width: 18, height: 18 }} /></>}
+                      ? <><Loader style={{ width: 17, height: 17 }} className="animate-spin" /> Creating account…</>
+                      : <>Create account <ChevronRight style={{ width: 17, height: 17 }} /></>}
                   </button>
                 </div>
               </form>
             )}
 
           </div>
-
         </div>
       </main>
 
-      {/* Privacy Policy Modal */}
       {showPolicy && <PrivacyModal onClose={() => setShowPolicy(false)} />}
     </div>
   );

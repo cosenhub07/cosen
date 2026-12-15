@@ -43,8 +43,8 @@ function InspectionModal({ user, onClose, onResolve }) {
               <Eye className="w-4 h-4" style={{ color: '#A5A1FF' }} />
             </div>
             <div>
-              <h2 className="text-white font-bold text-sm" style={{ fontFamily: 'Syne, sans-serif' }}>Student ID Review</h2>
-              <p className="text-[11px]" style={{ color: 'rgba(255,255,255,0.4)' }}>Inspect and verify student identity</p>
+              <h2 className="text-white font-bold text-sm" style={{ fontFamily: 'Syne, sans-serif' }}>Seller KYC & ID Review</h2>
+              <p className="text-[11px]" style={{ color: 'rgba(255,255,255,0.4)' }}>Verify student details & ID card to unlock service posting</p>
             </div>
           </div>
           <button onClick={onClose} className="text-white/40 hover:text-white transition-colors">
@@ -52,7 +52,7 @@ function InspectionModal({ user, onClose, onResolve }) {
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-6 space-y-5 max-h-[82vh] overflow-y-auto">
           {/* Student info */}
           <div className="flex items-start gap-4">
             <div className="w-14 h-14 rounded-2xl overflow-hidden ring-2 ring-purple-500/20 shrink-0">
@@ -84,11 +84,39 @@ function InspectionModal({ user, onClose, onResolve }) {
                 <p className="text-white/70">{user.dob ? new Date(user.dob).toLocaleDateString('en-IN') : '—'}</p>
               </div>
               <div>
+                <p className="text-[10px] font-medium mb-0.5 uppercase tracking-wider" style={{ color: 'rgba(255,255,255,0.35)' }}>Phone / WhatsApp</p>
+                <p className="text-white/70">{user.phone || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-medium mb-0.5 uppercase tracking-wider" style={{ color: 'rgba(255,255,255,0.35)' }}>Payout UPI ID</p>
+                <p className="text-emerald-400 font-medium truncate">{user.upi_id || '—'}</p>
+              </div>
+              <div>
                 <p className="text-[10px] font-medium mb-0.5 uppercase tracking-wider" style={{ color: 'rgba(255,255,255,0.35)' }}>Joined</p>
                 <p className="text-white/70">{new Date(user.created_at).toLocaleDateString('en-IN')}</p>
               </div>
             </div>
           </div>
+
+          {(user.bio || (user.skills && user.skills.length > 0)) && (
+            <div className="rounded-xl p-3.5 space-y-2" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
+              {user.bio && (
+                <div>
+                  <p className="text-[10px] font-medium uppercase tracking-wider mb-1" style={{ color: 'rgba(255,255,255,0.35)' }}>Seller Bio</p>
+                  <p className="text-xs text-white/80 leading-relaxed">{user.bio}</p>
+                </div>
+              )}
+              {Array.isArray(user.skills) && user.skills.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {user.skills.map((sk) => (
+                    <span key={sk} className="px-2 py-0.5 rounded-full text-[11px] font-medium" style={{ background: 'rgba(99,91,255,0.18)', color: '#C4B5FD' }}>
+                      {sk}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* ID Card display */}
           <div>

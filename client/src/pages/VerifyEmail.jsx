@@ -5,7 +5,7 @@ import useAuthStore from '../store/authStore';
 
 export default function VerifyEmail() {
   const navigate = useNavigate();
-  const { verifyOtp, resendOtp, user, clearError, error: authError } = useAuthStore();
+  const { verifyOtp, resendOtp, user, pendingEmail, clearError, error: authError } = useAuthStore();
   
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
@@ -13,6 +13,8 @@ export default function VerifyEmail() {
   const [localError, setLocalError] = useState('');
   const [success, setSuccess] = useState('');
   const inputRefs = useRef([]);
+
+  const targetEmail = user?.email || pendingEmail || 'your email';
 
   const handleChange = (index, value) => {
     setLocalError('');
@@ -83,7 +85,7 @@ export default function VerifyEmail() {
         <h1 className="text-2xl font-bold mb-2">Check your email</h1>
         <p className="text-gray-400 text-center mb-8">
            We've sent a 6-digit verification code to<br/>
-           <span className="text-white font-medium">{user?.email || 'your email'}</span>
+           <span className="text-white font-medium">{targetEmail}</span>
         </p>
 
         <div className="auth-card w-full p-8">

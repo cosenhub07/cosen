@@ -145,22 +145,28 @@ router.post('/:serviceId/accept', protect, async (req, res) => {
       order = newOrder;
     }
 
-    // 5. Notify both parties
+    // 5. Notify both parties (NEVER leak acceptor's real name!)
     createNotification({
       userId: service.seller_id,
       type: 'order_placed',
-      title: '💌 Someone Joined Your Connection!',
-      body: `${acceptor.name} joined your SendiYou connection. Start chatting now!`,
-      link: `/orders/${order.id}`,
+      title: '💌 Someone Joined Your SendiYou!',
+      body: 'An anonymous campus student joined your SendiYou connection. Say hello now!',
+      link: `/messages`,
     }).catch(console.error);
 
     createNotification({
       userId: userId,
       type: 'order_placed',
-      title: '💌 Connection Joined!',
-      body: `You joined a SendiYou group connection. Chat expires in 7 days!`,
-      link: `/orders/${order.id}`,
+      title: '💌 SendiYou Connection Joined!',
+      body: 'You joined an anonymous SendiYou chat. Identities stay hidden until reveal!',
+      link: `/messages`,
     }).catch(console.error);
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user:${service.seller_id}`).emit('inbox_update');
+      io.to(`user:${userId}`).emit('inbox_update');
+    }
 
     res.status(201).json({
       success: true,
@@ -203,19 +209,35 @@ router.put('/order/:orderId/reveal', protect, async (req, res) => {
       ? currentRevealed.filter(id => id !== userId)   // un-reveal
       : [...currentRevealed, userId];                  // reveal
 
+    // Keep legacy buyer_revealed & seller_revealed flags 100% synced with revealed_ids
+    const buyerRevealed = Boolean(order.buyer_id && newRevealedIds.includes(order.buyer_id));
+    const sellerRevealed = Boolean(order.seller_id && newRevealedIds.includes(order.seller_id));
+
     const { data: updated, error: updateErr } = await supabase
       .from('orders')
-      .update({ revealed_ids: newRevealedIds })
+      .update({
+        revealed_ids: newRevealedIds,
+        buyer_revealed: buyerRevealed,
+        seller_revealed: sellerRevealed,
+      })
       .eq('id', orderId)
       .select(`
         *,
-        service:services!service_id(id, title, category, display_name, preferred_gender, identity_hidden, expires_at),
+        service:services!service_id(id, title, category, display_name, preferred_gender, identity_hidden, expires_at, group_size),
         buyer:users!buyer_id(id, name, email, avatar_url, department, year_of_study, bio, rating, phone, is_phone_verified, gender),
         seller:users!seller_id(id, name, email, avatar_url, department, year_of_study, bio, rating, phone, is_phone_verified, gender)
       `)
       .single();
 
     if (updateErr) throw updateErr;
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(orderId).emit('sendiyou_reveal_updated', { orderId, revealedIds: newRevealedIds });
+      allPartyIds.filter(Boolean).forEach((pid) => {
+        io.to(`user:${pid}`).emit('inbox_update');
+      });
+    }
 
     res.status(200).json({ success: true, order: mapOrder(updated, userId) });
   } catch (error) {

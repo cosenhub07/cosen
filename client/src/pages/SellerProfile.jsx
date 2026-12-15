@@ -1,23 +1,37 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import {
-  Star, MapPin, BookOpen, CheckCircle, MessageCircle,
-  ChevronRight, Loader, AlertCircle, ExternalLink, Calendar,
+  Star, BookOpen, MessageCircle, ChevronRight, Loader,
+  AlertCircle, ExternalLink, Calendar, GraduationCap,
+  BadgeCheck, Share2, Check, Shield, Clock,
 } from 'lucide-react';
 import useAuthStore from '../store/authStore';
 import api from '../lib/api';
 import LottieLoader from '../components/LottieLoader';
+import LottieUrlRenderer from '../components/LottieUrlRenderer';
+import ErrorState from '../components/errors/ErrorState';
+import ReviewSection from '../components/reviews/ReviewSection';
 
-/* ── Avatar placeholder ─────────────────────────────────── */
-function AvatarPlaceholder({ name = '', size = 96 }) {
+const FONT_STACK = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+
+function AvatarPlaceholder({ name = '', size = 104 }) {
   const initials = name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || '?';
   return (
     <div
-      className="flex items-center justify-center rounded-full font-bold text-white select-none shrink-0"
       style={{
-        width: size, height: size, fontSize: size * 0.35,
-        background: 'linear-gradient(135deg, #635BFF 0%, #00D4AA 100%)',
-        boxShadow: '0 8px 24px rgba(99,91,255,0.35)',
+        width: size,
+        height: size,
+        borderRadius: '50%',
+        backgroundColor: '#111827',
+        color: '#FFFFFF',
+        fontFamily: FONT_STACK,
+        fontSize: Math.round(size * 0.34),
+        fontWeight: 700,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        userSelect: 'none',
+        flexShrink: 0,
       }}
     >
       {initials}
@@ -25,52 +39,28 @@ function AvatarPlaceholder({ name = '', size = 96 }) {
   );
 }
 
-/* ── Service mini-card ───────────────────────────────────── */
-function ServiceCard({ service }) {
-  return (
-    <Link
-      to={`/services/${service._id}`}
-      className="flex items-start gap-4 p-4 rounded-xl border transition-all hover:shadow-md hover:-translate-y-0.5 group"
-      style={{ borderColor: '#E6EBF1', background: '#fff' }}
-    >
-      <div className="w-14 h-14 rounded-xl bg-stripe-bg flex items-center justify-center shrink-0 border border-stripe-border">
-        <BookOpen className="h-6 w-6 text-stripe-muted" />
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="font-semibold text-stripe-slate text-sm truncate mb-1 group-hover:text-stripe-purple transition-colors">
-          {service.title}
-        </div>
-        <div className="flex items-center gap-3 text-xs text-stripe-muted">
-          <span className="px-2 py-0.5 rounded-full" style={{ background: '#635BFF15', color: '#635BFF' }}>
-            {service.category}
-          </span>
-          <span className="flex items-center gap-1">
-            <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-            {service.rating?.toFixed(1) || '—'}
-          </span>
-          <span className="ml-auto font-bold text-stripe-slate">
-            ₹{service.price?.toLocaleString('en-IN')}
-          </span>
-        </div>
-      </div>
-      <ExternalLink className="h-4 w-4 text-stripe-muted shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
-    </Link>
-  );
-}
+const SOCIAL_PLATFORMS = [
+  { key: 'instagramUrl', label: 'Instagram' },
+  { key: 'facebookUrl',  label: 'Facebook' },
+  { key: 'youtubeUrl',   label: 'YouTube' },
+  { key: 'xUrl',         label: 'X (Twitter)' },
+];
 
 /* ════════════════════════════════════════════════════════════
-   MAIN COMPONENT
+   MAIN COMPONENT — Public Peer Profile
    ════════════════════════════════════════════════════════════ */
 export default function SellerProfile() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuthStore();
 
-  const [profile,  setProfile]  = useState(null);
-  const [services, setServices] = useState([]);
-  const [loading,  setLoading]  = useState(true);
-  const [error,    setError]    = useState('');
+  const [profile,     setProfile]     = useState(null);
+  const [services,    setServices]    = useState([]);
+  const [loading,     setLoading]     = useState(true);
+  const [error,       setError]       = useState('');
+  const [errorStatus, setErrorStatus] = useState(null);
   const [chatLoading, setChatLoading] = useState(false);
+  const [copied,      setCopied]      = useState(false);
 
   /* ── If viewing own profile, redirect to /profile ──────── */
   useEffect(() => {
@@ -80,25 +70,29 @@ export default function SellerProfile() {
   }, [user, id, navigate]);
 
   /* ── Load seller data ───────────────────────────────────── */
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      setError('');
-      try {
-        const [profRes, svcRes] = await Promise.all([
-          api.get(`/users/${id}`),
-          api.get(`/services/user/${id}`),
-        ]);
-        setProfile(profRes.data.user);
-        setServices(svcRes.data.services || []);
-      } catch (err) {
-        setError(err.response?.data?.message || 'Could not load profile.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    if (id) load();
+  const loadProfile = useCallback(async () => {
+    if (!id) return;
+    setLoading(true);
+    setError('');
+    setErrorStatus(null);
+    try {
+      const [profRes, svcRes] = await Promise.all([
+        api.get(`/users/${id}`),
+        api.get(`/services/user/${id}`),
+      ]);
+      setProfile(profRes.data.user);
+      setServices(svcRes.data.services || []);
+    } catch (err) {
+      setErrorStatus(err.response?.status || null);
+      setError(err.response?.data?.message || 'Could not load profile.');
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
+
+  useEffect(() => {
+    loadProfile();
+  }, [loadProfile]);
 
   /* ── Contact seller (open DM) ──────────────────────────── */
   const handleContact = async () => {
@@ -114,203 +108,497 @@ export default function SellerProfile() {
     }
   };
 
-  /* ── Loading ────────────────────────────────────────────── */
-  if (loading) return (
-    <div className="min-h-screen bg-stripe-bg flex items-center justify-center pt-20">
-      <LottieLoader size={120} text="Loading profile..." />
-    </div>
-  );
+  const handleCopyProfile = () => {
+    navigator.clipboard?.writeText(window.location.href);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
-  /* ── Error ──────────────────────────────────────────────── */
-  if (error || !profile) return (
-    <div className="min-h-screen bg-stripe-bg flex items-center justify-center pt-20 px-4">
-      <div className="stripe-card p-10 text-center max-w-sm w-full">
-        <AlertCircle className="h-10 w-10 text-red-400 mx-auto mb-4" />
-        <h2 className="font-display font-bold text-stripe-slate text-xl mb-2">Profile Not Found</h2>
-        <p className="text-stripe-muted text-sm mb-6">{error || 'This user does not exist.'}</p>
-        <Link to="/browse" className="btn-primary justify-center w-full py-3">Browse Services</Link>
+  if (loading) {
+    return (
+      <div style={{ minHeight: '100vh', backgroundColor: '#FAFAFA', display: 'flex', alignItems: 'center', justifyContent: 'center', paddingTop: '64px' }}>
+        <LottieLoader size={110} text="Loading campus profile..." />
       </div>
-    </div>
-  );
+    );
+  }
 
-  const avgRating    = profile.rating?.toFixed(1) || '—';
-  const totalReviews = services.reduce((s, sv) => s + (sv.reviewCount || 0), 0);
+  if (error || !profile) {
+    const isNotFound = errorStatus === 404 || errorStatus === 400 || (!errorStatus && !error);
+    if (isNotFound) {
+      return (
+        <ErrorState
+          variant="not-found-resource"
+          badge="404 · Profile not found"
+          title="Student profile not found."
+          description={error || 'This campus profile does not exist or is no longer active.'}
+          primaryAction={{ label: 'Back to Marketplace', to: '/browse' }}
+        />
+      );
+    }
+    return (
+      <ErrorState
+        variant="network"
+        title="Couldn't load campus profile."
+        description={error}
+        onRetry={loadProfile}
+        secondaryAction={{ label: 'Back to Marketplace', to: '/browse' }}
+      />
+    );
+  }
+
+  const avgRating     = profile.rating && Number(profile.rating) > 0 ? Number(profile.rating).toFixed(1) : 'New';
+  const totalReviews  = profile.reviewCount ?? services.reduce((s, sv) => s + (sv.reviewCount || 0), 0);
   const displayAvatar = profile.avatar?.url;
-  const memberYear   = profile.createdAt ? new Date(profile.createdAt).getFullYear() : '—';
+  const memberSince   = profile.createdAt
+    ? new Date(profile.createdAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
+    : '—';
+  const activeSocials = SOCIAL_PLATFORMS.filter(p => profile[p.key]);
+  const firstName     = profile.name?.split(' ')[0] || 'Student';
 
   return (
-    <div className="min-h-screen bg-stripe-bg pt-20 pb-16 px-4">
-      <div className="max-w-4xl mx-auto">
+    <div
+      style={{
+        minHeight: '100vh',
+        backgroundColor: '#FAFAFA',
+        fontFamily: FONT_STACK,
+        color: '#111827',
+        paddingTop: '64px',
+        paddingBottom: '72px',
+        WebkitFontSmoothing: 'antialiased',
+      }}
+    >
+      {/* Clean Cinema Dark Cover Banner */}
+      <div
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: '175px',
+          background: profile.bannerUrl
+            ? `url(${profile.bannerUrl}) center/cover no-repeat`
+            : '#090D16',
+          borderBottom: '1px solid #1F2937',
+        }}
+      >
+        {!profile.bannerUrl && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              backgroundImage: 'radial-gradient(rgba(255,255,255,0.08) 1px, transparent 1px)',
+              backgroundSize: '24px 24px',
+              opacity: 0.6,
+            }}
+          />
+        )}
+      </div>
 
-        {/* ══ HERO CARD ════════════════════════════════════ */}
-        <div className="relative rounded-2xl overflow-hidden mb-6 shadow-sm" style={{ border: '1px solid #E6EBF1' }}>
+      <div style={{ maxWidth: '880px', margin: '0 auto', padding: '0 16px' }}>
 
-          {/* Cover gradient or Banner Image */}
-          <div className="h-36 w-full" style={{
-            background: profile.bannerUrl 
-              ? `url(${profile.bannerUrl}) center/cover no-repeat` 
-              : 'linear-gradient(135deg, #635BFF 0%, #00D4AA 60%, #A5A1FF 100%)',
-            backgroundSize: profile.bannerUrl ? 'cover' : '200% 200%',
-          }} />
-
-          <div className="bg-white px-6 sm:px-8 pt-0 pb-6">
-            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-
-              {/* Avatar */}
-              <div className="relative -mt-12 mb-2 sm:mb-0 shrink-0">
-                <div className="rounded-full p-1 bg-white inline-block shadow-lg">
-                  {displayAvatar ? (
-                    <img src={displayAvatar} alt={profile.name}
-                      className="w-24 h-24 rounded-full object-cover" />
-                  ) : (
-                    <AvatarPlaceholder name={profile.name} size={96} />
-                  )}
-                </div>
-                {profile.isEmailVerified && (
-                  <span className="absolute bottom-1 right-1 w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow"
-                    title="Verified user">
-                    <CheckCircle className="h-3.5 w-3.5" />
-                  </span>
+        {/* ══ PEER HEADER CARD ══ */}
+        <div
+          style={{
+            position: 'relative',
+            marginTop: '-56px',
+            marginBottom: '20px',
+            backgroundColor: '#FFFFFF',
+            borderRadius: '16px',
+            border: '1px solid #E5E7EB',
+            boxShadow: '0 1px 3px rgba(0,0,0,0.03), 0 10px 30px -10px rgba(0,0,0,0.04)',
+            padding: '24px 28px 28px',
+          }}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+            {/* Avatar */}
+            <div style={{ position: 'relative', marginTop: '-64px', alignSelf: 'flex-start' }}>
+              <div style={{ padding: '4px', borderRadius: '50%', backgroundColor: '#FFFFFF', boxShadow: '0 4px 14px rgba(0,0,0,0.08)' }}>
+                {displayAvatar ? (
+                  <img
+                    src={displayAvatar}
+                    alt={profile.name}
+                    style={{ width: 104, height: 104, borderRadius: '50%', objectFit: 'cover', display: 'block' }}
+                  />
+                ) : (
+                  <AvatarPlaceholder name={profile.name} size={104} />
                 )}
-              </div>
-
-              {/* Action buttons */}
-              <div className="flex items-center gap-3 flex-wrap">
-                <button
-                  onClick={handleContact}
-                  disabled={chatLoading}
-                  className="btn-primary py-2 px-5 text-sm flex items-center gap-2 disabled:opacity-60"
-                >
-                  {chatLoading
-                    ? <><Loader className="h-4 w-4 animate-spin" /> Opening…</>
-                    : <><MessageCircle className="h-4 w-4" /> Contact Seller</>}
-                </button>
               </div>
             </div>
 
-            {/* Name + meta */}
-            <h1 className="text-2xl font-bold text-stripe-slate mt-3 mb-1">{profile.name}</h1>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-stripe-muted mt-1">
-              {profile.department && (
-                <span className="flex items-center gap-1.5">
-                  <MapPin className="h-3.5 w-3.5" /> {profile.department}
-                </span>
-              )}
-              {profile.yearOfStudy && (
-                <span className="flex items-center gap-1.5">
-                  <BookOpen className="h-3.5 w-3.5" /> {profile.yearOfStudy}
-                </span>
-              )}
-              <span className="flex items-center gap-1.5">
-                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                {avgRating} · {totalReviews} reviews
-              </span>
-              <span className="flex items-center gap-1.5">
-                <Calendar className="h-3.5 w-3.5" /> Member since {memberYear}
-              </span>
+            {/* Action Buttons */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={handleContact}
+                disabled={chatLoading}
+                style={{
+                  fontFamily: FONT_STACK,
+                  height: '40px',
+                  padding: '0 18px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: '#111827',
+                  color: '#FFFFFF',
+                  fontSize: '13.5px',
+                  fontWeight: 600,
+                  cursor: chatLoading ? 'not-allowed' : 'pointer',
+                  opacity: chatLoading ? 0.65 : 1,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                }}
+              >
+                {chatLoading
+                  ? <><Loader style={{ width: 15, height: 15 }} className="animate-spin" /> Opening chat…</>
+                  : <><MessageCircle style={{ width: 15, height: 15 }} /> Message {firstName}</>}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyProfile}
+                style={{
+                  fontFamily: FONT_STACK,
+                  height: '40px',
+                  padding: '0 14px',
+                  borderRadius: '10px',
+                  border: '1px solid #D1D5DB',
+                  backgroundColor: '#FFFFFF',
+                  color: '#374151',
+                  fontSize: '13.5px',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                {copied ? <Check style={{ width: 14, height: 14, color: '#059669' }} /> : <Share2 style={{ width: 14, height: 14 }} />}
+                <span>{copied ? 'Copied' : 'Share'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Name + Verified Badge */}
+          <div style={{ marginTop: '16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <h1
+                style={{
+                  fontFamily: FONT_STACK,
+                  fontSize: '24px',
+                  fontWeight: 700,
+                  color: '#111827',
+                  letterSpacing: '-0.025em',
+                  margin: 0,
+                  lineHeight: 1.2,
+                }}
+              >
+                {profile.name}
+              </h1>
               {profile.isEmailVerified && (
-                <span className="flex items-center gap-1 text-emerald-600 font-medium">
-                  <CheckCircle className="h-3.5 w-3.5" /> Verified
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    color: '#059669',
+                    backgroundColor: '#ECFDF5',
+                    padding: '3px 10px',
+                    borderRadius: '999px',
+                  }}
+                >
+                  <BadgeCheck style={{ width: 14, height: 14 }} /> Verified Campus Peer
                 </span>
               )}
+              {profile.isPhoneVerified && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    fontSize: '12px',
+                    fontWeight: 500,
+                    color: '#4B5563',
+                    backgroundColor: '#F3F4F6',
+                    padding: '3px 10px',
+                    borderRadius: '999px',
+                  }}
+                >
+                  <Shield style={{ width: 13, height: 13, color: '#059669' }} /> Phone Verified
+                </span>
+              )}
+            </div>
+
+            {/* Academic & Campus Meta */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 16px', fontSize: '13.5px', color: '#6B7280', marginTop: '8px' }}>
+              {(profile.department || profile.yearOfStudy) && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#374151', fontWeight: 500 }}>
+                  <GraduationCap style={{ width: 15, height: 15, color: '#6B7280' }} />
+                  {[profile.department, profile.yearOfStudy].filter(Boolean).join(' · ')}
+                </span>
+              )}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <Calendar style={{ width: 14, height: 14 }} /> Joined {memberSince}
+              </span>
+            </div>
+
+            {/* Bio */}
+            {profile.bio && (
+              <p style={{ fontFamily: FONT_STACK, fontSize: '14.5px', color: '#374151', lineHeight: 1.55, margin: '14px 0 0', maxWidth: '640px' }}>
+                {profile.bio}
+              </p>
+            )}
+
+            {/* Inline Stats & Escrow Trust Line */}
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '24px',
+                marginTop: '20px',
+                paddingTop: '18px',
+                borderTop: '1px solid #F3F4F6',
+              }}
+            >
+              <div>
+                <span style={{ fontSize: '16px', fontWeight: 700, color: '#111827' }}>{services.length}</span>{' '}
+                <span style={{ fontSize: '13.5px', color: '#6B7280' }}>services</span>
+              </div>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <Star style={{ width: 14, height: 14, color: '#F59E0B', fill: '#F59E0B' }} />
+                <span style={{ fontSize: '16px', fontWeight: 700, color: '#111827' }}>{avgRating}</span>{' '}
+                <span style={{ fontSize: '13.5px', color: '#6B7280' }}>rating</span>
+              </div>
+              <div>
+                <span style={{ fontSize: '16px', fontWeight: 700, color: '#111827' }}>{totalReviews}</span>{' '}
+                <span style={{ fontSize: '13.5px', color: '#6B7280' }}>reviews</span>
+              </div>
+              <span style={{ marginLeft: 'auto', fontSize: '12px', fontWeight: 500, color: '#059669' }}>
+                ✓ Protected by Cosen Escrow
+              </span>
             </div>
           </div>
         </div>
 
-        {/* ══ STATS ROW ════════════════════════════════════ */}
-        <div className="flex gap-4 flex-wrap mb-6">
-          {[
-            { label: 'Rating',    value: avgRating,       color: '#635BFF' },
-            { label: 'Reviews',   value: totalReviews,    color: '#00D4AA' },
-            { label: 'Services',  value: services.length, color: '#FF9F43' },
-            { label: 'Member since', value: memberYear,   color: '#FF6B9D' },
-          ].map(({ label, value, color }) => (
-            <div key={label} className="flex-1 min-w-[100px] bg-white rounded-2xl border border-stripe-border p-4 text-center">
-              <div className="text-2xl font-bold mb-0.5" style={{ color }}>{value}</div>
-              <div className="text-xs text-stripe-muted">{label}</div>
-            </div>
-          ))}
-        </div>
+        {/* ══ TWO-COLUMN CONTENT ══ */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
 
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-
-          {/* ══ LEFT COLUMN ══════════════════════════════════ */}
-          <div className="lg:col-span-2 space-y-5">
-
-            {/* About */}
-            <div className="stripe-card bg-white p-6">
-              <h3 className="font-bold text-stripe-slate mb-3">About</h3>
-              <p className="text-sm text-stripe-steel leading-relaxed">
-                {profile.bio || <span className="text-stripe-muted italic">No bio provided.</span>}
-              </p>
-            </div>
-
-            {/* Education */}
-            {(profile.department || profile.yearOfStudy) && (
-              <div className="stripe-card bg-white p-6">
-                <h3 className="font-bold text-stripe-slate mb-4">Education</h3>
-                <div className="space-y-2 text-sm">
-                  {profile.department && (
-                    <div className="flex justify-between">
-                      <span className="text-stripe-muted">Department</span>
-                      <span className="font-medium text-stripe-slate">{profile.department}</span>
-                    </div>
-                  )}
-                  {profile.yearOfStudy && (
-                    <div className="flex justify-between">
-                      <span className="text-stripe-muted">Year</span>
-                      <span className="font-medium text-stripe-slate">{profile.yearOfStudy}</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Skills */}
-            {profile.skills?.length > 0 && (
-              <div className="stripe-card bg-white p-6">
-                <h3 className="font-bold text-stripe-slate mb-3">Skills</h3>
-                <div className="flex flex-wrap gap-2">
+          {/* Left Column: Skills & Socials */}
+          <div className="lg:col-span-1 space-y-4">
+            {/* Skills Card */}
+            <div style={{ backgroundColor: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '16px', padding: '20px' }}>
+              <h3 style={{ fontFamily: FONT_STACK, fontSize: '15px', fontWeight: 700, color: '#111827', margin: '0 0 12px' }}>
+                Skills &amp; Topics
+              </h3>
+              {profile.skills?.length > 0 ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px' }}>
                   {profile.skills.map(s => (
-                    <span key={s} className="text-xs font-semibold px-3 py-1.5 rounded-full"
-                      style={{ background: 'rgba(99,91,255,0.1)', color: '#635BFF' }}>
+                    <span
+                      key={s}
+                      style={{
+                        fontSize: '12.5px',
+                        fontWeight: 500,
+                        padding: '6px 12px',
+                        borderRadius: '999px',
+                        backgroundColor: '#F9FAFB',
+                        border: '1px solid #E5E7EB',
+                        color: '#374151',
+                      }}
+                    >
                       {s}
                     </span>
+                  ))}
+                </div>
+              ) : (
+                <p style={{ fontSize: '13.5px', color: '#6B7280', margin: 0 }}>No skills listed yet.</p>
+              )}
+            </div>
+
+            {/* Social Links Card (if any) */}
+            {activeSocials.length > 0 && (
+              <div style={{ backgroundColor: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '16px', padding: '20px' }}>
+                <h3 style={{ fontFamily: FONT_STACK, fontSize: '15px', fontWeight: 700, color: '#111827', margin: '0 0 12px' }}>
+                  Campus Socials
+                </h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {activeSocials.map(({ key, label }) => (
+                    <a
+                      key={key}
+                      href={profile[key]}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '9px 12px',
+                        borderRadius: '10px',
+                        border: '1px solid #E5E7EB',
+                        backgroundColor: '#FAFAFA',
+                        color: '#111827',
+                        fontSize: '13px',
+                        fontWeight: 500,
+                        textDecoration: 'none',
+                      }}
+                    >
+                      <span>{label}</span>
+                      <ExternalLink style={{ width: 14, height: 14, color: '#6B7280' }} />
+                    </a>
                   ))}
                 </div>
               </div>
             )}
           </div>
 
-          {/* ══ RIGHT COLUMN ═════════════════════════════════ */}
-          <div className="lg:col-span-3 space-y-5">
-            <div className="stripe-card bg-white p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="font-bold text-stripe-slate">
-                  Services by {profile.name?.split(' ')[0]}
-                </h3>
-                <span className="text-xs text-stripe-muted">{services.length} listed</span>
+          {/* Right Column: Services Grid + Verified Reviews */}
+          <div className="lg:col-span-2 space-y-5">
+            <div style={{ backgroundColor: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '16px', padding: '22px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
+                <h2 style={{ fontFamily: FONT_STACK, fontSize: '17px', fontWeight: 700, color: '#111827', margin: 0 }}>
+                  Services by {firstName}
+                </h2>
+                <span style={{ fontSize: '12.5px', fontWeight: 500, color: '#6B7280' }}>
+                  {services.length} {services.length === 1 ? 'listing' : 'listings'}
+                </span>
               </div>
 
               {services.length === 0 ? (
-                <div className="text-center py-10 border-2 border-dashed rounded-xl" style={{ borderColor: '#E6EBF1' }}>
-                  <BookOpen className="h-8 w-8 text-stripe-muted mx-auto mb-3 opacity-50" />
-                  <p className="text-stripe-muted text-sm">No active services yet.</p>
+                <div style={{ textAlign: 'center', padding: '40px 16px', border: '1px dashed #E5E7EB', borderRadius: '12px', backgroundColor: '#FAFAFA' }}>
+                  <BookOpen style={{ width: 26, height: 26, color: '#9CA3AF', margin: '0 auto 8px' }} />
+                  <p style={{ fontSize: '13.5px', color: '#6B7280', margin: 0 }}>No active services posted right now.</p>
                 </div>
               ) : (
-                <div className="space-y-3">
-                  {services.map(s => <ServiceCard key={s._id} service={s} />)}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {services.map(service => {
+                    const imgSrc = service.coverImageUrl || service.images?.[0]?.url || service.images?.[0];
+                    return (
+                      <Link
+                        key={service._id}
+                        to={`/services/${service._id}`}
+                        style={{
+                          backgroundColor: '#FFFFFF',
+                          border: '1px solid #E5E7EB',
+                          borderRadius: '12px',
+                          overflow: 'hidden',
+                          textDecoration: 'none',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          transition: 'transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease',
+                        }}
+                        onMouseEnter={e => {
+                          e.currentTarget.style.borderColor = '#111827';
+                          e.currentTarget.style.transform = 'translateY(-2px)';
+                          e.currentTarget.style.boxShadow = '0 8px 20px -8px rgba(0,0,0,0.08)';
+                        }}
+                        onMouseLeave={e => {
+                          e.currentTarget.style.borderColor = '#E5E7EB';
+                          e.currentTarget.style.transform = 'translateY(0)';
+                          e.currentTarget.style.boxShadow = 'none';
+                        }}
+                      >
+                        <div style={{ aspectRatio: '16/10', backgroundColor: '#F3F4F6', position: 'relative', overflow: 'hidden' }}>
+                          {imgSrc ? (
+                            typeof imgSrc === 'string' && imgSrc.endsWith('.json') ? (
+                              <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+                                <LottieUrlRenderer url={imgSrc} className="w-full h-full" />
+                              </div>
+                            ) : (
+                              <img src={imgSrc} alt={service.title} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                            )
+                          ) : (
+                            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9CA3AF' }}>
+                              <BookOpen style={{ width: 24, height: 24 }} />
+                            </div>
+                          )}
+                          <span
+                            style={{
+                              position: 'absolute',
+                              top: 10,
+                              left: 10,
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              color: '#111827',
+                              backgroundColor: 'rgba(255,255,255,0.92)',
+                              padding: '3px 9px',
+                              borderRadius: '999px',
+                            }}
+                          >
+                            {service.category}
+                          </span>
+                        </div>
+
+                        <div style={{ padding: '14px', flex: 1, display: 'flex', flexDirection: 'column' }}>
+                          <h4
+                            style={{
+                              fontFamily: FONT_STACK,
+                              fontSize: '14.5px',
+                              fontWeight: 600,
+                              color: '#111827',
+                              margin: '0 0 10px',
+                              lineHeight: 1.4,
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            {service.title}
+                          </h4>
+
+                          <div style={{ marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid #F3F4F6', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', color: '#6B7280' }}>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                <Star style={{ width: 13, height: 13, color: '#F59E0B', fill: '#F59E0B' }} />
+                                <strong style={{ color: '#111827' }}>{service.rating?.toFixed(1) || 'New'}</strong>
+                              </span>
+                              {service.deliveryDays && (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                  <Clock style={{ width: 12, height: 12 }} /> {service.deliveryDays}d
+                                </span>
+                              )}
+                            </div>
+                            <span style={{ fontSize: '14px', fontWeight: 700, color: '#111827' }}>
+                              {service.category === 'SendiYou' ? 'Free' : `₹${Number(service.price || 0).toLocaleString('en-IN')}`}
+                            </span>
+                          </div>
+                        </div>
+                      </Link>
+                    );
+                  })}
                 </div>
               )}
+            </div>
+
+            {/* Verified Student Reviews for this Seller */}
+            <div style={{ backgroundColor: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '16px', padding: '22px' }}>
+              <ReviewSection
+                mode="seller"
+                targetId={profile._id || id}
+                sellerId={profile._id || id}
+                title={`Reviews for ${firstName}`}
+              />
             </div>
           </div>
 
         </div>
 
-        {/* Footer nav */}
-        <div className="mt-8 flex flex-wrap justify-center gap-4 text-sm text-stripe-muted">
-          <Link to="/browse" className="hover:text-stripe-purple transition-colors flex items-center gap-1">
-            <ChevronRight className="h-3.5 w-3.5 rotate-180" /> Back to Browse
+        {/* Back Navigation */}
+        <div style={{ marginTop: '28px', textAlign: 'center' }}>
+          <Link
+            to="/browse"
+            style={{
+              fontFamily: FONT_STACK,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              fontSize: '13.5px',
+              fontWeight: 500,
+              color: '#4B5563',
+              textDecoration: 'none',
+            }}
+          >
+            <ChevronRight style={{ width: 15, height: 15, transform: 'rotate(180deg)' }} /> Back to Marketplace
           </Link>
         </div>
 

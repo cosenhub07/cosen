@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import api from '../lib/api';
 
-// Load persisted state from localStorage
-const storedToken = localStorage.getItem('cosen_token') || null;
+// Purge any legacy JWT from localStorage (auth now uses an HttpOnly cookie)
+localStorage.removeItem('cosen_token');
+
+// Load persisted non-sensitive user profile from localStorage
 let storedUser = null;
 try {
   const userStr = localStorage.getItem('cosen_user');
@@ -14,11 +16,19 @@ try {
   localStorage.removeItem('cosen_user');
 }
 
+// Load any pending verification email from sessionStorage
+let storedPendingEmail = null;
+try {
+  storedPendingEmail = sessionStorage.getItem('cosen_pending_email') || null;
+} catch {
+  storedPendingEmail = null;
+}
+
 const useAuthStore = create((set, get) => ({
-  user:    storedUser,
-  token:   storedToken,
-  loading: false,
-  error:   null,
+  user:         storedUser,
+  pendingEmail: storedPendingEmail,
+  loading:      false,
+  error:        null,
 
   // ── Check User ─────────────────────────────────────────
   checkUser: async (email, phone) => {
@@ -34,14 +44,21 @@ const useAuthStore = create((set, get) => ({
     }
   },
 
-  // ── Register ───────────────────────────────────────────
+  // ── Register (Approach 1: Verify Email Before Creating User) ──
   register: async (formData) => {
     set({ loading: true, error: null });
     try {
       const { data } = await api.post('/auth/register', formData);
-      localStorage.setItem('cosen_token', data.token);
+      if (data.pendingVerification) {
+        const email = data.email || formData.email?.toLowerCase()?.trim();
+        sessionStorage.setItem('cosen_pending_email', email);
+        localStorage.removeItem('cosen_user');
+        set({ user: null, pendingEmail: email, loading: false });
+        return { success: true, pendingVerification: true, email, message: data.message };
+      }
       localStorage.setItem('cosen_user', JSON.stringify(data.user));
-      set({ user: data.user, token: data.token, loading: false });
+      sessionStorage.removeItem('cosen_pending_email');
+      set({ user: data.user, pendingEmail: null, loading: false });
       return { success: true, message: data.message };
     } catch (err) {
       const msg = err.response?.data?.message || 'Registration failed';
@@ -55,9 +72,9 @@ const useAuthStore = create((set, get) => ({
     set({ loading: true, error: null });
     try {
       const { data } = await api.post('/auth/login', { email, password });
-      localStorage.setItem('cosen_token', data.token);
       localStorage.setItem('cosen_user', JSON.stringify(data.user));
-      set({ user: data.user, token: data.token, loading: false });
+      sessionStorage.removeItem('cosen_pending_email');
+      set({ user: data.user, pendingEmail: null, loading: false });
       return { success: true };
     } catch (err) {
       const msg = err.response?.data?.message || 'Login failed';
@@ -67,10 +84,16 @@ const useAuthStore = create((set, get) => ({
   },
 
   // ── Logout ─────────────────────────────────────────────
-  logout: () => {
+  logout: async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // Ignore network errors while clearing session cookie
+    }
     localStorage.removeItem('cosen_token');
     localStorage.removeItem('cosen_user');
-    set({ user: null, token: null, error: null });
+    sessionStorage.removeItem('cosen_pending_email');
+    set({ user: null, pendingEmail: null, error: null });
   },
 
   // ── Update profile in store after PUT /me ──────────────
@@ -88,9 +111,9 @@ const useAuthStore = create((set, get) => ({
     set({ loading: true, error: null });
     try {
       const { data } = await api.post('/auth/google', { token: credential });
-      localStorage.setItem('cosen_token', data.token);
       localStorage.setItem('cosen_user', JSON.stringify(data.user));
-      set({ user: data.user, token: data.token, loading: false });
+      sessionStorage.removeItem('cosen_pending_email');
+      set({ user: data.user, pendingEmail: null, loading: false });
       return { success: true };
     } catch (err) {
       const msg = err.response?.data?.message || 'Google Login failed';
@@ -103,9 +126,11 @@ const useAuthStore = create((set, get) => ({
   verifyOtp: async (otp) => {
     set({ loading: true, error: null });
     try {
-      const { data } = await api.post('/auth/verify-otp', { otp });
+      const email = get().pendingEmail || get().user?.email;
+      const { data } = await api.post('/auth/verify-otp', { otp, email });
       localStorage.setItem('cosen_user', JSON.stringify(data.user));
-      set({ user: data.user, loading: false });
+      sessionStorage.removeItem('cosen_pending_email');
+      set({ user: data.user, pendingEmail: null, loading: false });
       return { success: true };
     } catch (err) {
       const msg = err.response?.data?.message || 'Verification failed';
@@ -117,7 +142,8 @@ const useAuthStore = create((set, get) => ({
   resendOtp: async () => {
     set({ loading: true, error: null });
     try {
-      const { data } = await api.post('/auth/resend-otp');
+      const email = get().pendingEmail || get().user?.email;
+      const { data } = await api.post('/auth/resend-otp', { email });
       set({ loading: false });
       return { success: true, message: data.message };
     } catch (err) {
@@ -196,11 +222,10 @@ const useAuthStore = create((set, get) => ({
     set({ loading: true, error: null });
     try {
       const { data } = await api.post(`/auth/reset-password/${token}`, { password });
-      // The backend logs the user in upon successful reset
-      if (data.token && data.user) {
-        localStorage.setItem('cosen_token', data.token);
+      // The backend sets the HttpOnly auth cookie upon successful reset
+      if (data.user) {
         localStorage.setItem('cosen_user', JSON.stringify(data.user));
-        set({ user: data.user, token: data.token, loading: false });
+        set({ user: data.user, loading: false });
       } else {
         set({ loading: false });
       }

@@ -5,9 +5,9 @@ const { supabase } = require('../config/db');
 const mapId = (row) => (row ? { ...row, _id: row.id } : null);
 
 const protect = async (req, res, next) => {
-  let token;
+  let token = req.cookies?.cosen_token;
 
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
+  if (!token && req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
     token = req.headers.authorization.split(' ')[1];
   }
 

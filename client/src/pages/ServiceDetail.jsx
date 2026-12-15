@@ -1,11 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Star, Clock, RefreshCw, Shield, ChevronRight, MessageCircle, Loader, AlertCircle, Trophy, Heart, Eye, EyeOff } from 'lucide-react';
+import { Star, Clock, RefreshCw, Shield, ChevronRight, MessageCircle, Loader, AlertCircle, Trophy, Heart, Eye, EyeOff, Pencil, Trash2, PauseCircle, PlayCircle, AlertTriangle } from 'lucide-react';
 import useRazorpay from '../hooks/useRazorpay';
 import useAuthStore from '../store/authStore';
 import api from '../lib/api';
 import LottieUrlRenderer from '../components/LottieUrlRenderer';
 import LottieLoader from '../components/LottieLoader';
+import ReviewSection from '../components/reviews/ReviewSection';
+import ErrorState from '../components/errors/ErrorState';
 
 export default function ServiceDetail() {
   const { id } = useParams();
@@ -16,34 +18,44 @@ export default function ServiceDetail() {
   const [service, setService]       = useState(null);
   const [loading, setLoading]       = useState(true);
   const [fetchError, setFetchError] = useState('');
+  const [fetchErrorStatus, setFetchErrorStatus] = useState(null);
 
   const [payLoading, setPayLoading] = useState(false);
   const [payError, setPayError]     = useState('');
   const [requirements, setRequirements] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
   const [acceptLoading, setAcceptLoading] = useState(false);
+  const [togglingActive, setTogglingActive] = useState(false);
+  const [showRemoveModal, setShowRemoveModal] = useState(false);
+  const [removingService, setRemovingService] = useState(false);
+  const [manageMsg, setManageMsg] = useState(null); // { type: 'success'|'error', text }
 
   // ── Fetch service from API ──────────────────────────────
-  useEffect(() => {
-    const fetchService = async () => {
-      setLoading(true);
-      setFetchError('');
-      try {
-        const { data } = await api.get(`/services/${id}`);
-        if (data.success) {
-          setService(data.service);
-        } else {
-          setFetchError('Service not found.');
-        }
-      } catch (err) {
-        setFetchError(err.response?.data?.message || 'Failed to load service. Please try again.');
-      } finally {
-        setLoading(false);
+  const fetchService = useCallback(async () => {
+    if (!id) return;
+    setLoading(true);
+    setFetchError('');
+    setFetchErrorStatus(null);
+    try {
+      const { data } = await api.get(`/services/${id}`);
+      if (data.success) {
+        setService(data.service);
+      } else {
+        setFetchErrorStatus(404);
+        setFetchError('Service not found.');
       }
-    };
-
-    if (id) fetchService();
+    } catch (err) {
+      const status = err.response?.status || null;
+      setFetchErrorStatus(status);
+      setFetchError(err.response?.data?.message || 'Failed to load service. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
+
+  useEffect(() => {
+    fetchService();
+  }, [fetchService]);
 
   // ── Loading state ───────────────────────────────────────
   if (loading) {
@@ -56,15 +68,26 @@ export default function ServiceDetail() {
 
   // ── Error / Not found state ─────────────────────────────
   if (fetchError || !service) {
+    const isNotFound = fetchErrorStatus === 404 || fetchErrorStatus === 400 || (!fetchErrorStatus && !fetchError);
+    if (isNotFound) {
+      return (
+        <ErrorState
+          variant="not-found-resource"
+          badge="404 · Service not found"
+          title="This service is no longer available."
+          description={fetchError || 'This service does not exist or may have been removed by the student.'}
+          primaryAction={{ label: 'Browse Services', to: '/browse' }}
+        />
+      );
+    }
     return (
-      <div className="min-h-screen bg-white pt-20 flex items-center justify-center px-4">
-        <div className="stripe-card p-10 text-center max-w-sm w-full">
-          <AlertCircle className="h-10 w-10 text-red-400 mx-auto mb-4" />
-          <h2 className="font-display font-bold text-stripe-slate text-xl mb-2">Service Not Found</h2>
-          <p className="text-stripe-muted text-sm mb-6">{fetchError || 'This service does not exist or is no longer available.'}</p>
-          <Link to="/browse" className="btn-primary justify-center w-full py-3">Browse Services</Link>
-        </div>
-      </div>
+      <ErrorState
+        variant="network"
+        title="Couldn't load this service."
+        description={fetchError}
+        onRetry={fetchService}
+        secondaryAction={{ label: 'Browse Services', to: '/browse' }}
+      />
     );
   }
 
@@ -239,6 +262,52 @@ export default function ServiceDetail() {
       .replace(/👥 \*\*Team Size:\*\* .*/, '')
       .trim();
   }
+
+  const isOwnService = Boolean(
+    user &&
+      (user._id === service.sellerId ||
+        user.id === service.sellerId ||
+        user._id === service.seller?._id)
+  );
+
+  const handleToggleListingActive = async () => {
+    setTogglingActive(true);
+    setManageMsg(null);
+    try {
+      const { data } = await api.patch(`/services/${service._id || service.id}/toggle-active`);
+      if (data?.service) {
+        setService(data.service);
+        setManageMsg({ type: 'success', text: data.message });
+      }
+    } catch (err) {
+      setManageMsg({
+        type: 'error',
+        text: err.response?.data?.message || 'Could not update listing visibility.',
+      });
+    } finally {
+      setTogglingActive(false);
+    }
+  };
+
+  const handleRemoveOwnService = async () => {
+    setRemovingService(true);
+    setManageMsg(null);
+    try {
+      await api.delete(`/services/${service._id || service.id}`);
+      setShowRemoveModal(false);
+      navigate('/dashboard');
+    } catch (err) {
+      setShowRemoveModal(false);
+      setManageMsg({
+        type: 'error',
+        text:
+          err.response?.data?.message ||
+          'Failed to remove service. Make sure no active orders are in progress.',
+      });
+    } finally {
+      setRemovingService(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-white pt-20">
@@ -441,6 +510,18 @@ export default function ServiceDetail() {
                 </div>
               );
             })()}
+
+            {/* Verified Student Reviews & Rating Breakdown */}
+            {!isSendiYou && (
+              <div className="pt-8 border-t border-stripe-border">
+                <ReviewSection
+                  mode="service"
+                  targetId={service._id || service.id}
+                  sellerId={sellerId || service.sellerId}
+                  title="Student Reviews & Ratings"
+                />
+              </div>
+            )}
           </div>
 
           {/* ── Right: Order Sidebar ── */}
@@ -482,14 +563,130 @@ export default function ServiceDetail() {
                 </>
               )}
 
-              {/* Own service warning */}
-              {user && (user._id === service.sellerId || user.id === service.sellerId) && (
-                <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 text-amber-700 rounded-lg px-3 py-2.5 mb-4 text-xs">
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                  This is your own service — you cannot order or accept it.
-                </div>
-              )}
+              {/* ── OWNER MANAGEMENT PANEL (Shown when viewing your own service) ── */}
+              {isOwnService ? (
+                <div style={{ fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '10px 13px',
+                      borderRadius: '11px',
+                      backgroundColor: service.isActive !== false ? '#ECFDF5' : '#FFFBEB',
+                      border: `1px solid ${service.isActive !== false ? '#A7F3D0' : '#FDE68A'}`,
+                      marginBottom: '14px',
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                        color: service.isActive !== false ? '#047857' : '#B45309',
+                      }}
+                    >
+                      {service.isActive !== false ? '● Live on Campus Browse' : '⏸ Paused · Hidden from Browse'}
+                    </span>
+                  </div>
 
+                  {manageMsg && (
+                    <div
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        fontSize: '12.5px',
+                        fontWeight: 500,
+                        lineHeight: 1.45,
+                        marginBottom: '12px',
+                        backgroundColor: manageMsg.type === 'success' ? '#ECFDF5' : '#FEF2F2',
+                        border: `1px solid ${manageMsg.type === 'success' ? '#A7F3D0' : '#FECACA'}`,
+                        color: manageMsg.type === 'success' ? '#065F46' : '#991B1B',
+                      }}
+                    >
+                      {manageMsg.text}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                    {!isSendiYou && (
+                      <Link
+                        to={`/services/new?edit=${service._id || service.id}`}
+                        style={{
+                          height: '42px',
+                          borderRadius: '10px',
+                          backgroundColor: '#111827',
+                          color: '#FFFFFF',
+                          fontSize: '13.5px',
+                          fontWeight: 600,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '7px',
+                          textDecoration: 'none',
+                        }}
+                      >
+                        <Pencil style={{ width: 15, height: 15 }} /> Edit Service Details
+                      </Link>
+                    )}
+
+                    {!isSendiYou && (
+                      <button
+                        type="button"
+                        disabled={togglingActive}
+                        onClick={handleToggleListingActive}
+                        style={{
+                          height: '42px',
+                          borderRadius: '10px',
+                          border: '1px solid #D1D5DB',
+                          backgroundColor: '#FFFFFF',
+                          color: '#111827',
+                          fontSize: '13.5px',
+                          fontWeight: 600,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '7px',
+                          cursor: togglingActive ? 'wait' : 'pointer',
+                        }}
+                      >
+                        {togglingActive ? (
+                          <Loader style={{ width: 15, height: 15 }} className="animate-spin" />
+                        ) : service.isActive !== false ? (
+                          <>
+                            <PauseCircle style={{ width: 15, height: 15, color: '#D97706' }} /> Pause Listing
+                          </>
+                        ) : (
+                          <>
+                            <PlayCircle style={{ width: 15, height: 15, color: '#059669' }} /> Resume Listing
+                          </>
+                        )}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setShowRemoveModal(true)}
+                      style={{
+                        height: '42px',
+                        borderRadius: '10px',
+                        border: '1px solid #FECACA',
+                        backgroundColor: '#FEF2F2',
+                        color: '#DC2626',
+                        fontSize: '13.5px',
+                        fontWeight: 600,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '7px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Trash2 style={{ width: 15, height: 15 }} /> Remove from Platform
+                    </button>
+                  </div>
+                </div>
+              ) : (
+              <>
               {/* SendiYou Info Panel */}
               {isSendiYou && (
                 <div className="bg-pink-50/40 border border-pink-100 rounded-xl p-4 mb-4 space-y-2.5">
@@ -685,6 +882,8 @@ export default function ServiceDetail() {
                   </div>
                 </>
               )}
+              </>
+              )}
 
               <hr className="border-stripe-border my-6" />
 
@@ -745,8 +944,10 @@ export default function ServiceDetail() {
                         {service.seller.rating > 0 && (
                           <div className="flex items-center gap-1 mt-1">
                             <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                            <span className="text-xs font-semibold text-stripe-slate">{service.seller.rating}</span>
-                            <span className="text-xs text-stripe-muted">· {service.seller.reviewCount} orders</span>
+                            <span className="text-xs font-semibold text-stripe-slate">{Number(service.seller.rating).toFixed(1)}</span>
+                            <span className="text-xs text-stripe-muted">
+                              · {service.seller.reviewCount || 0} {service.seller.reviewCount === 1 ? 'review' : 'reviews'}
+                            </span>
                           </div>
                         )}
                       </div>
@@ -766,6 +967,101 @@ export default function ServiceDetail() {
           </div>
         </div>
       </div>
+
+      {/* ── Remove Service Confirmation Modal ── */}
+      {showRemoveModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(17, 24, 39, 0.48)', backdropFilter: 'blur(4px)' }}
+          onClick={() => !removingService && setShowRemoveModal(false)}
+        >
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '16px',
+              border: '1px solid #E5E7EB',
+              padding: '28px',
+              width: '100%',
+              maxWidth: '400px',
+              fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+              boxShadow: '0 24px 48px -12px rgba(0,0,0,0.2)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: '10px',
+                  backgroundColor: '#FEF2F2',
+                  border: '1px solid #FECACA',
+                  color: '#DC2626',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <AlertTriangle style={{ width: 20, height: 20 }} />
+              </div>
+              <div>
+                <h3 style={{ fontSize: '17px', fontWeight: 700, color: '#111827', margin: 0 }}>
+                  Remove service from Cosen?
+                </h3>
+                <p style={{ fontSize: '12.5px', color: '#6B7280', margin: '2px 0 0' }}>
+                  This permanently removes your listing
+                </p>
+              </div>
+            </div>
+
+            <p style={{ fontSize: '14px', color: '#4B5563', lineHeight: 1.55, margin: '0 0 22px' }}>
+              Students will no longer be able to find or order{' '}
+              <strong style={{ color: '#111827', fontWeight: 600 }}>{service.title}</strong>. If you only want a temporary break, use <strong>Pause Listing</strong> instead.
+            </p>
+
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button
+                type="button"
+                disabled={removingService}
+                onClick={() => setShowRemoveModal(false)}
+                style={{
+                  flex: 1,
+                  height: '42px',
+                  borderRadius: '10px',
+                  border: '1px solid #D1D5DB',
+                  backgroundColor: '#FFFFFF',
+                  color: '#374151',
+                  fontSize: '14px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={removingService}
+                onClick={handleRemoveOwnService}
+                style={{
+                  flex: 1,
+                  height: '42px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: '#DC2626',
+                  color: '#FFFFFF',
+                  fontSize: '14px',
+                  fontWeight: 600,
+                  cursor: removingService ? 'wait' : 'pointer',
+                  opacity: removingService ? 0.65 : 1,
+                }}
+              >
+                {removingService ? 'Removing…' : 'Remove Service'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -4,16 +4,14 @@ import useAuthStore from '../store/authStore';
 import api from '../lib/api';
 import {
   ChevronRight, ChevronLeft, CheckCircle, Loader,
-  User, Shield, Share2, FileText, Camera, Phone, KeyRound, AlertCircle,
+  Camera, AlertCircle, Check,
 } from 'lucide-react';
+import BrandLogo from '../components/BrandLogo';
 import PrivacyModal from '../components/PrivacyModal';
 
-const STEPS = [
-  { label: 'Basic Info',   icon: User },
-  { label: 'Verification', icon: Shield },
-  { label: 'Socials',      icon: Share2 },
-  { label: 'Agreement',    icon: FileText },
-];
+const FONT_STACK = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+
+const YEARS = ['1st Year', '2nd Year', '3rd Year', '4th Year', 'Postgraduate'];
 
 export default function Onboarding() {
   const navigate = useNavigate();
@@ -22,7 +20,7 @@ export default function Onboarding() {
     loading, error: authError, clearError,
   } = useAuthStore();
 
-  const [step, setStep]           = useState(1);
+  const [step, setStep]             = useState(1);
   const [localError, setLocalError] = useState('');
   const [showPolicy, setShowPolicy] = useState(false);
 
@@ -30,30 +28,31 @@ export default function Onboarding() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   /* ── Phone OTP state ── */
-  const [phone, setPhone]               = useState('');
-  const [phoneError, setPhoneError]     = useState('');
-  const [otpSent, setOtpSent]           = useState(false);
-  const [otp, setOtp]                   = useState('');
-  const [otpError, setOtpError]         = useState('');
-  const [phoneVerified, setPhoneVerified] = useState(false);
-  const [sendingOtp, setSendingOtp]     = useState(false);
-  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const [phone, setPhone]                 = useState(user?.phone?.replace(/^\+91/, '') || '');
+  const [phoneError, setPhoneError]       = useState('');
+  const [otpSent, setOtpSent]             = useState(false);
+  const [otp, setOtp]                     = useState('');
+  const [otpError, setOtpError]           = useState('');
+  const [phoneVerified, setPhoneVerified] = useState(Boolean(user?.isPhoneVerified));
+  const [sendingOtp, setSendingOtp]       = useState(false);
+  const [verifyingOtp, setVerifyingOtp]   = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
   /* ── Main form ── */
   const [form, setForm] = useState({
-    dob:                      user?.dob || '',
-    department:               user?.department || '',
-    yearOfStudy:              user?.yearOfStudy || '',
-    avatarUrl:                user?.avatar?.url || '',
-    instagramUrl:             user?.instagramUrl || '',
-    facebookUrl:              user?.facebookUrl || '',
-    youtubeUrl:               user?.youtubeUrl || '',
-    xUrl:                     user?.xUrl || '',
+    dob:                       user?.dob || '',
+    department:                user?.department || '',
+    yearOfStudy:               user?.yearOfStudy || '',
+    avatarUrl:                 user?.avatar?.url || '',
+    instagramUrl:              user?.instagramUrl || '',
+    facebookUrl:               user?.facebookUrl || '',
+    youtubeUrl:                user?.youtubeUrl || '',
+    xUrl:                      user?.xUrl || '',
     platformAgreementAccepted: user?.platformAgreementAccepted || false,
   });
 
   const isSeller = user?.role === 'seller' || user?.role === 'both';
+  const firstName = user?.name?.trim()?.split(' ')[0] || 'there';
 
   /* ── Resend countdown ── */
   useEffect(() => {
@@ -65,11 +64,11 @@ export default function Onboarding() {
   const nextStep = () => {
     setLocalError('');
     clearError();
-    if (step === 1 && !form.dob) return setLocalError('Date of Birth is required.');
+    if (step === 1 && !form.dob) return setLocalError('Please enter your date of birth.');
     if (step === 2) {
-      if (isSeller && !form.avatarUrl) return setLocalError('A profile photo is required for sellers.');
+      if (isSeller && !form.avatarUrl) return setLocalError('A profile photo is required for seller accounts.');
     }
-    if (step === 4 && !form.platformAgreementAccepted) return setLocalError('You must accept the platform agreement.');
+    if (step === 4 && !form.platformAgreementAccepted) return setLocalError('Please accept the platform agreement to continue.');
     setStep(s => Math.min(s + 1, 4));
   };
 
@@ -97,8 +96,6 @@ export default function Onboarding() {
       setUploadingAvatar(false);
     }
   };
-
-
 
   /* ── Send OTP ── */
   const handleSendOtp = async () => {
@@ -136,10 +133,9 @@ export default function Onboarding() {
       return;
     }
     setVerifyingOtp(true);
-    
+
     try {
       const res = await verifyPhoneOtp(otp);
-      
       if (res.success) {
         setPhoneVerified(true);
         setOtpError('');
@@ -157,337 +153,638 @@ export default function Onboarding() {
 
   /* ── Submit ── */
   const handleSubmit = async () => {
-    if (!form.platformAgreementAccepted) { setLocalError('You must accept the platform agreement.'); return; }
+    if (!form.platformAgreementAccepted) {
+      setLocalError('You must accept the platform agreement.');
+      return;
+    }
     const result = await completeOnboarding(form);
     if (result.success) navigate('/dashboard');
   };
 
   const displayError = localError || authError;
 
-  const Label = ({ children, optional }) => (
-    <label className="block text-sm font-semibold mb-1.5" style={{ color: '#fff' }}>
-      {children}
-      {optional && <span className="ml-1 text-xs font-normal" style={{ color: 'rgba(255,255,255,0.4)' }}>(optional)</span>}
-    </label>
-  );
+  const baseInputStyle = {
+    fontFamily: FONT_STACK,
+    width: '100%',
+    height: '46px',
+    padding: '0 14px',
+    fontSize: '15px',
+    fontWeight: 400,
+    color: '#111827',
+    backgroundColor: '#FFFFFF',
+    border: '1px solid #D1D5DB',
+    borderRadius: '10px',
+    outline: 'none',
+  };
 
   return (
-    <div className="auth-page">
-      <div className="auth-grid" aria-hidden="true" />
-      <div className="auth-nodes" aria-hidden="true" />
-      <div className="auth-orb auth-orb-1" aria-hidden="true" />
-      <div className="auth-orb auth-orb-2" aria-hidden="true" />
-      <div className="auth-top-line" aria-hidden="true" />
+    <div
+      style={{
+        minHeight: '100vh',
+        backgroundColor: '#FAFAFA',
+        fontFamily: FONT_STACK,
+        color: '#111827',
+        display: 'flex',
+        flexDirection: 'column',
+        WebkitFontSmoothing: 'antialiased',
+      }}
+    >
+      {/* Top Header */}
+      <header
+        style={{
+          width: '100%',
+          maxWidth: '960px',
+          margin: '0 auto',
+          padding: '24px 20px 12px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <BrandLogo size="md" />
+        <span style={{ fontSize: '13px', fontWeight: 500, color: '#6B7280' }}>
+          {isSeller ? 'Student + Seller Setup' : 'Student Setup'}
+        </span>
+      </header>
 
-      <div className="w-full max-w-2xl mx-auto px-4 pt-20 pb-12 z-10 relative">
+      <main
+        style={{
+          flex: 1,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '16px 16px 48px',
+        }}
+      >
+        <div style={{ width: '100%', maxWidth: '460px' }}>
 
-        {/* ── Header ── */}
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold mb-1" style={{ color: '#fff' }}>Complete Your Profile</h1>
-          <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: '0.875rem' }}>
-            Only takes 2 minutes — helps buyers trust you instantly
-          </p>
-        </div>
-
-        {/* ── Step progress ── */}
-        <div className="flex justify-center gap-0 mb-8">
-          {STEPS.map((s, i) => {
-            const idx  = i + 1;
-            const done = step > idx;
-            const cur  = step === idx;
-            const Icon = s.icon;
-            return (
-              <div key={s.label} className="flex items-center">
-                <div className="flex flex-col items-center">
-                  <div className="w-9 h-9 rounded-full flex items-center justify-center transition-all"
+          {/* 4-segment story progress bar */}
+          <div style={{ marginBottom: '20px' }}>
+            <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
+              {[1, 2, 3, 4].map((idx) => {
+                const activeOrDone = step >= idx;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={step <= idx}
+                    onClick={() => step > idx && setStep(idx)}
+                    aria-label={`Step ${idx}`}
                     style={{
-                      background: done ? '#00D4AA' : cur ? '#635BFF' : 'rgba(255,255,255,0.1)',
-                      boxShadow: cur ? '0 0 0 3px rgba(99,91,255,0.4)' : 'none',
+                      flex: 1,
+                      height: '4px',
+                      borderRadius: '999px',
+                      border: 'none',
+                      padding: 0,
+                      cursor: step > idx ? 'pointer' : 'default',
+                      backgroundColor: activeOrDone ? '#111827' : '#E5E7EB',
+                      transition: 'background-color 0.25s ease',
                     }}
-                  >
-                    {done
-                      ? <CheckCircle className="h-4 w-4 text-white" />
-                      : <Icon className="h-4 w-4" style={{ color: cur ? '#fff' : 'rgba(255,255,255,0.35)' }} />
-                    }
-                  </div>
-                  <span className="text-[10px] mt-1 font-semibold"
-                    style={{ color: cur ? '#fff' : 'rgba(255,255,255,0.35)' }}>
-                    {s.label}
-                  </span>
-                </div>
-                {i < STEPS.length - 1 && (
-                  <div className="w-12 h-px mx-1 mb-4"
-                    style={{ background: step > idx ? '#00D4AA' : 'rgba(255,255,255,0.15)' }} />
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* ── Card ── */}
-        <div className="auth-card">
-
-          {/* Error banner */}
-          {displayError && (
-            <div className="flex items-start gap-2 bg-red-500/10 border border-red-400/30 text-red-300 rounded-xl px-4 py-3 mb-6 text-sm">
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              {displayError}
+                  />
+                );
+              })}
             </div>
-          )}
-
-          {/* Step title */}
-          <div className="mb-6 pb-4" style={{ borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-            <p className="text-xs font-bold uppercase tracking-widest mb-1" style={{ color: '#A5A1FF' }}>
-              Step {step} of 4
-            </p>
-            <h2 className="text-xl font-bold" style={{ color: '#fff' }}>
-              {step === 1 && 'Basic Details'}
-              {step === 2 && 'Phone Verification'}
-              {step === 3 && 'Social Profiles'}
-              {step === 4 && 'Platform Agreement'}
-            </h2>
-            <p className="text-sm mt-1" style={{ color: 'rgba(255,255,255,0.5)' }}>
-              {step === 1 && 'Tell us about yourself so services are tailored to you.'}
-              {step === 2 && '(Optional) Verify your phone number to secure your account.'}
-              {step === 3 && 'Optional links that help buyers trust your identity.'}
-              {step === 4 && 'Review and accept our community guidelines.'}
-            </p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '12px', fontWeight: 500, color: '#6B7280' }}>
+                Step {step} of 4
+              </span>
+              <span style={{ fontSize: '12px', fontWeight: 500, color: '#6B7280' }}>
+                {step === 1 && 'Basic details'}
+                {step === 2 && 'Trust & photo'}
+                {step === 3 && 'Social links'}
+                {step === 4 && 'Quick pledge'}
+              </span>
+            </div>
           </div>
 
-          {/* ── STEP 1 — Basic Info ── */}
-          {step === 1 && (
-            <div className="flex flex-col gap-5">
-              <div>
-                <Label>Date of Birth *</Label>
-                <input type="date" name="dob" className="stripe-input" value={form.dob} onChange={handleChange} />
-              </div>
-              <div>
-                <Label optional>Department / Major</Label>
-                <input type="text" name="department" className="stripe-input"
-                  placeholder="e.g. Computer Science" value={form.department} onChange={handleChange} />
-              </div>
-              <div>
-                <Label optional>Year of Study</Label>
-                <select name="yearOfStudy" className="stripe-input" value={form.yearOfStudy} onChange={handleChange}>
-                  <option value="">Select year…</option>
-                  {['1st Year','2nd Year','3rd Year','4th Year','Postgraduate'].map(y => (
-                    <option key={y}>{y}</option>
-                  ))}
-                </select>
-              </div>
+          {/* Main Card */}
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '16px',
+              border: '1px solid #E5E7EB',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.03), 0 10px 30px -10px rgba(0,0,0,0.04)',
+              padding: '32px 28px',
+            }}
+          >
+            {/* Conversational Heading */}
+            <div style={{ marginBottom: '24px' }}>
+              <h1
+                style={{
+                  fontFamily: FONT_STACK,
+                  fontSize: '23px',
+                  fontWeight: 700,
+                  color: '#111827',
+                  letterSpacing: '-0.025em',
+                  lineHeight: 1.25,
+                  margin: '0 0 6px 0',
+                }}
+              >
+                {step === 1 && `Welcome, ${firstName}. Let’s finish your profile`}
+                {step === 2 && 'Put a face to your campus name'}
+                {step === 3 && 'Where else do people know you?'}
+                {step === 4 && 'One quick campus pledge'}
+              </h1>
+              <p
+                style={{
+                  fontFamily: FONT_STACK,
+                  fontSize: '14px',
+                  fontWeight: 400,
+                  color: '#6B7280',
+                  lineHeight: 1.5,
+                  margin: 0,
+                }}
+              >
+                {step === 1 && 'Confirm your birth date and academic info so classmates can find you.'}
+                {step === 2 && 'Students with a photo and verified WhatsApp get 3× faster responses.'}
+                {step === 3 && 'Optional — link your socials so classmates know you’re legit.'}
+                {step === 4 && 'Cosen works because every student keeps it safe and honest.'}
+              </p>
             </div>
-          )}
 
-          {/* ── STEP 2 — Phone Verification + Profile Photo ── */}
-          {step === 2 && (
-            <div className="flex flex-col gap-6">
+            {/* Error Banner */}
+            {displayError && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  background: '#FEF2F2',
+                  border: '1px solid #FECACA',
+                  color: '#991B1B',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  marginBottom: '20px',
+                  fontSize: '13.5px',
+                  fontWeight: 500,
+                }}
+              >
+                <AlertCircle style={{ width: 17, height: 17, flexShrink: 0, color: '#DC2626' }} />
+                <span>{displayError}</span>
+              </div>
+            )}
 
-              {/* Phone number */}
-              <div>
-                <Label optional>Mobile Number</Label>
-                <p className="text-xs mb-3" style={{ color: 'rgba(255,255,255,0.45)' }}>
-                  (Optional) Verify your number via WhatsApp OTP to build more trust on your profile.
-                </p>
+            {/* ── STEP 1 — Basic Info ── */}
+            {step === 1 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 500, color: '#374151', marginBottom: '6px' }}>
+                    Date of birth <span style={{ color: '#DC2626' }}>*</span>
+                  </label>
+                  <input
+                    type="date"
+                    name="dob"
+                    style={baseInputStyle}
+                    value={form.dob}
+                    onChange={handleChange}
+                  />
+                </div>
 
-                {phoneVerified ? (
-                  /* ✅ Verified state */
-                  <div className="flex items-center gap-3 rounded-xl px-4 py-3"
-                    style={{ background: 'rgba(0,212,170,0.12)', border: '1px solid rgba(0,212,170,0.4)' }}>
-                    <CheckCircle className="h-5 w-5 shrink-0" style={{ color: '#00D4AA' }} />
-                    <div>
-                      <p className="text-sm font-bold" style={{ color: '#00D4AA' }}>Phone Verified ✓</p>
-                      <p className="text-xs" style={{ color: 'rgba(255,255,255,0.5)' }}>+91 {phone.replace(/^\+91/, '')}</p>
-                    </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 500, color: '#374151', marginBottom: '6px' }}>
+                    Department / Major <span style={{ color: '#9CA3AF', fontWeight: 400 }}>(optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="department"
+                    style={baseInputStyle}
+                    placeholder="e.g. Computer Science"
+                    value={form.department}
+                    onChange={handleChange}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 500, color: '#374151', marginBottom: '8px' }}>
+                    Year of study <span style={{ color: '#9CA3AF', fontWeight: 400 }}>(optional)</span>
+                  </label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {YEARS.map(y => {
+                      const active = form.yearOfStudy === y;
+                      return (
+                        <button
+                          key={y}
+                          type="button"
+                          onClick={() => setForm(f => ({ ...f, yearOfStudy: y }))}
+                          style={{
+                            fontFamily: FONT_STACK,
+                            padding: '8px 14px',
+                            borderRadius: '999px',
+                            fontSize: '13px',
+                            fontWeight: 500,
+                            cursor: 'pointer',
+                            border: active ? '1.5px solid #111827' : '1px solid #D1D5DB',
+                            backgroundColor: active ? '#111827' : '#FFFFFF',
+                            color: active ? '#FFFFFF' : '#374151',
+                          }}
+                        >
+                          {y}
+                        </button>
+                      );
+                    })}
                   </div>
-                ) : (
-                  <div className="flex flex-col gap-3">
-                    {/* Phone input row */}
-                    <div className="flex gap-2">
-                      <div className="flex items-center px-3 rounded-lg text-sm font-semibold shrink-0"
-                        style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)', color: 'rgba(255,255,255,0.6)' }}>
-                        <Phone className="h-4 w-4 mr-1.5" /> +91
-                      </div>
-                      <input
-                        type="tel"
-                        maxLength={10}
-                        placeholder="9876543210"
-                        className="stripe-input flex-1"
-                        style={{ borderColor: phoneError ? '#F87171' : undefined }}
-                        value={phone}
-                        onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); setPhoneError(''); }}
-                        disabled={otpSent && !phoneVerified}
-                      />
-                      <button
-                        type="button"
-                        onClick={handleSendOtp}
-                        disabled={sendingOtp || (resendCooldown > 0 && otpSent)}
-                        className="btn-primary shrink-0 px-4 py-2 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {sendingOtp
-                          ? <Loader className="h-4 w-4 animate-spin" />
-                          : otpSent
-                            ? resendCooldown > 0 ? `Resend (${resendCooldown}s)` : 'Resend OTP'
-                            : 'Send OTP'
-                        }
-                      </button>
-                    </div>
-                    {phoneError && (
-                      <p className="text-xs flex items-center gap-1" style={{ color: '#F87171' }}>
-                        <AlertCircle className="h-3 w-3 shrink-0" /> {phoneError}
-                      </p>
-                    )}
+                </div>
+              </div>
+            )}
 
-                    {/* OTP input — shows after OTP is sent */}
-                    {otpSent && (
-                      <div className="flex flex-col gap-2 mt-1">
-                        <p className="text-xs font-semibold" style={{ color: 'rgba(255,255,255,0.6)' }}>
-                          Enter the 6-digit OTP sent to your WhatsApp (valid for 5 mins):
-                        </p>
-                        <div className="flex gap-2">
-                          <div className="relative flex-1">
-                            <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 pointer-events-none"
-                              style={{ color: 'rgba(255,255,255,0.3)' }} />
+            {/* ── STEP 2 — Profile Photo & Phone Verification ── */}
+            {step === 2 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+
+                {/* Profile Photo — Instagram style avatar picker */}
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                    <label style={{ fontSize: '13.5px', fontWeight: 500, color: '#374151' }}>
+                      Profile photo
+                    </label>
+                    <span
+                      style={{
+                        fontSize: '11.5px',
+                        fontWeight: 500,
+                        color: isSeller ? '#D97706' : '#6B7280',
+                      }}
+                    >
+                      {isSeller ? 'Required for sellers' : 'Optional'}
+                    </span>
+                  </div>
+
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '16px',
+                      padding: '16px',
+                      borderRadius: '12px',
+                      border: form.avatarUrl ? '1.5px solid #111827' : '1px dashed #D1D5DB',
+                      backgroundColor: '#F9FAFB',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: '60px',
+                        height: '60px',
+                        borderRadius: '50%',
+                        backgroundColor: '#E5E7EB',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        overflow: 'hidden',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {uploadingAvatar ? (
+                        <Loader style={{ width: 22, height: 22, color: '#4B5563' }} className="animate-spin" />
+                      ) : form.avatarUrl ? (
+                        <img src={form.avatarUrl} alt="avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <Camera style={{ width: 22, height: 22, color: '#6B7280' }} />
+                      )}
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '14px', fontWeight: 600, color: '#111827' }}>
+                        {uploadingAvatar ? 'Uploading photo…' : form.avatarUrl ? 'Change profile photo' : 'Upload a profile photo'}
+                      </div>
+                      <div style={{ fontSize: '12.5px', color: '#6B7280', marginTop: '2px' }}>
+                        JPG, PNG or WebP · Clearly shows your face
+                      </div>
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={handleAvatarUpload}
+                      disabled={uploadingAvatar}
+                    />
+                  </label>
+                </div>
+
+                {/* WhatsApp OTP Verification */}
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                    <label style={{ fontSize: '13.5px', fontWeight: 500, color: '#374151' }}>
+                      WhatsApp number verification
+                    </label>
+                    <span style={{ fontSize: '11.5px', color: '#6B7280' }}>Optional</span>
+                  </div>
+                  <p style={{ fontSize: '12.5px', color: '#6B7280', margin: '0 0 10px 0' }}>
+                    Adds a verified phone badge so buyers &amp; sellers can coordinate faster.
+                  </p>
+
+                  {phoneVerified ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        padding: '12px 14px',
+                        borderRadius: '10px',
+                        backgroundColor: '#ECFDF5',
+                        border: '1px solid #A7F3D0',
+                      }}
+                    >
+                      <CheckCircle style={{ width: 18, height: 18, color: '#059669', flexShrink: 0 }} />
+                      <div>
+                        <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#065F46' }}>Phone verified</div>
+                        <div style={{ fontSize: '12px', color: '#047857' }}>+91 {phone.replace(/^\+91/, '')}</div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <div
+                          style={{
+                            height: '46px',
+                            padding: '0 12px',
+                            borderRadius: '10px',
+                            border: '1px solid #D1D5DB',
+                            backgroundColor: '#F9FAFB',
+                            display: 'flex',
+                            alignItems: 'center',
+                            fontSize: '14px',
+                            fontWeight: 500,
+                            color: '#4B5563',
+                            flexShrink: 0,
+                          }}
+                        >
+                          +91
+                        </div>
+                        <input
+                          type="tel"
+                          maxLength={10}
+                          placeholder="9876543210"
+                          style={{
+                            ...baseInputStyle,
+                            flex: 1,
+                            borderColor: phoneError ? '#DC2626' : '#D1D5DB',
+                          }}
+                          value={phone}
+                          onChange={e => { setPhone(e.target.value.replace(/\D/g, '')); setPhoneError(''); }}
+                          disabled={otpSent && !phoneVerified}
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSendOtp}
+                          disabled={sendingOtp || (resendCooldown > 0 && otpSent)}
+                          style={{
+                            fontFamily: FONT_STACK,
+                            height: '46px',
+                            padding: '0 16px',
+                            borderRadius: '10px',
+                            border: 'none',
+                            backgroundColor: '#111827',
+                            color: '#FFFFFF',
+                            fontSize: '13.5px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                            opacity: (sendingOtp || (resendCooldown > 0 && otpSent)) ? 0.5 : 1,
+                          }}
+                        >
+                          {sendingOtp
+                            ? <Loader style={{ width: 16, height: 16 }} className="animate-spin" />
+                            : otpSent
+                              ? resendCooldown > 0 ? `${resendCooldown}s` : 'Resend'
+                              : 'Send code'}
+                        </button>
+                      </div>
+
+                      {phoneError && (
+                        <p style={{ fontSize: '12.5px', color: '#DC2626', margin: 0, fontWeight: 500 }}>{phoneError}</p>
+                      )}
+
+                      {otpSent && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
+                          <div style={{ display: 'flex', gap: '8px' }}>
                             <input
                               type="text"
                               inputMode="numeric"
                               maxLength={6}
-                              placeholder="• • • • • •"
-                              className="stripe-input pl-9 tracking-[0.35em] font-bold text-center"
-                              style={{ borderColor: otpError ? '#F87171' : undefined, letterSpacing: '0.35em' }}
+                              placeholder="6-digit WhatsApp code"
+                              style={{
+                                ...baseInputStyle,
+                                flex: 1,
+                                letterSpacing: '0.2em',
+                                fontWeight: 600,
+                                textAlign: 'center',
+                              }}
                               value={otp}
                               onChange={e => { setOtp(e.target.value.replace(/\D/g, '')); setOtpError(''); }}
                             />
+                            <button
+                              type="button"
+                              onClick={handleVerifyOtp}
+                              disabled={verifyingOtp || otp.length < 6}
+                              style={{
+                                fontFamily: FONT_STACK,
+                                height: '46px',
+                                padding: '0 18px',
+                                borderRadius: '10px',
+                                border: 'none',
+                                backgroundColor: '#059669',
+                                color: '#FFFFFF',
+                                fontSize: '13.5px',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                opacity: (verifyingOtp || otp.length < 6) ? 0.5 : 1,
+                              }}
+                            >
+                              {verifyingOtp ? <Loader style={{ width: 16, height: 16 }} className="animate-spin" /> : 'Verify'}
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={handleVerifyOtp}
-                            disabled={verifyingOtp || otp.length < 6}
-                            className="btn-primary shrink-0 px-4 py-2 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                          >
-                            {verifyingOtp ? <Loader className="h-4 w-4 animate-spin" /> : 'Verify'}
-                          </button>
+                          {otpError && (
+                            <p style={{ fontSize: '12.5px', color: '#DC2626', margin: 0, fontWeight: 500 }}>{otpError}</p>
+                          )}
                         </div>
-                        {otpError && (
-                          <p className="text-xs flex items-center gap-1" style={{ color: '#F87171' }}>
-                            <AlertCircle className="h-3 w-3 shrink-0" /> {otpError}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
+            )}
 
-              {/* Profile Photo */}
-              <div>
-                <Label optional={!isSeller}>
-                  Profile Photo {isSeller && <span className="text-xs font-normal ml-1" style={{ color: '#FF9F43' }}>required for sellers</span>}
-                </Label>
-                <p className="text-xs mb-3" style={{ color: 'rgba(255,255,255,0.45)' }}>
-                  {isSeller
-                    ? 'A clear photo builds buyer trust and is required to post services.'
-                    : 'Optional — you can set this later from your dashboard.'}
-                </p>
-                <label className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-6 cursor-pointer transition-all hover:border-stripe-purple"
-                  style={{ borderColor: form.avatarUrl ? '#00D4AA' : 'rgba(255,255,255,0.2)' }}>
-                  {uploadingAvatar
-                    ? <Loader className="h-8 w-8 animate-spin" style={{ color: '#A5A1FF' }} />
-                    : form.avatarUrl
-                    ? <img src={form.avatarUrl} alt="avatar"
-                        className="w-16 h-16 rounded-full object-cover ring-2 ring-[#00D4AA]" />
-                    : <Camera className="h-8 w-8" style={{ color: 'rgba(255,255,255,0.3)' }} />
-                  }
-                  <span className="text-sm font-semibold" style={{ color: form.avatarUrl ? '#00D4AA' : 'rgba(255,255,255,0.6)' }}>
-                    {uploadingAvatar ? 'Uploading…' : form.avatarUrl ? 'Photo uploaded ✓ — click to replace' : 'Click to upload a profile photo'}
+            {/* ── STEP 3 — Socials ── */}
+            {step === 3 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                {[
+                  { name: 'instagramUrl', label: 'Instagram',   placeholder: 'https://instagram.com/username' },
+                  { name: 'facebookUrl',  label: 'Facebook',    placeholder: 'https://facebook.com/username' },
+                  { name: 'youtubeUrl',   label: 'YouTube',     placeholder: 'https://youtube.com/@username' },
+                  { name: 'xUrl',         label: 'X (Twitter)', placeholder: 'https://x.com/username' },
+                ].map(field => (
+                  <div key={field.name}>
+                    <label style={{ display: 'block', fontSize: '13.5px', fontWeight: 500, color: '#374151', marginBottom: '6px' }}>
+                      {field.label} <span style={{ color: '#9CA3AF', fontWeight: 400 }}>(optional)</span>
+                    </label>
+                    <input
+                      type="url"
+                      name={field.name}
+                      style={baseInputStyle}
+                      placeholder={field.placeholder}
+                      value={form[field.name]}
+                      onChange={handleChange}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* ── STEP 4 — Agreement ── */}
+            {step === 4 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                <div
+                  style={{
+                    borderRadius: '12px',
+                    padding: '16px',
+                    backgroundColor: '#F9FAFB',
+                    border: '1px solid #E5E7EB',
+                    fontSize: '13px',
+                    lineHeight: 1.55,
+                    color: '#4B5563',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div><strong style={{ color: '#111827' }}>1. Respect your campus:</strong> Treat fellow students fairly. Harassment or discrimination leads to immediate suspension.</div>
+                  <div><strong style={{ color: '#111827' }}>2. Real student identity:</strong> Your account represents you as an enrolled university student.</div>
+                  <div><strong style={{ color: '#111827' }}>3. Protected payments:</strong> Escrow orders are protected until delivery is confirmed.</div>
+                  <div><strong style={{ color: '#111827' }}>4. Honest services:</strong> Keep all listings legal and campus-appropriate.</div>
+                </div>
+
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '12px',
+                    cursor: 'pointer',
+                    padding: '14px',
+                    borderRadius: '10px',
+                    border: form.platformAgreementAccepted ? '1.5px solid #111827' : '1px solid #E5E7EB',
+                    backgroundColor: '#FFFFFF',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    name="platformAgreementAccepted"
+                    checked={form.platformAgreementAccepted}
+                    onChange={handleChange}
+                    style={{
+                      width: '17px',
+                      height: '17px',
+                      marginTop: '2px',
+                      accentColor: '#111827',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span style={{ fontSize: '13.5px', lineHeight: 1.45, color: '#374151' }}>
+                    I accept the{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => { e.preventDefault(); setShowPolicy(true); }}
+                      style={{
+                        fontFamily: FONT_STACK,
+                        fontSize: '13.5px',
+                        fontWeight: 600,
+                        color: '#111827',
+                        textDecoration: 'underline',
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Platform Agreement &amp; Terms of Service
+                    </button>
                   </span>
-                  <input type="file" accept="image/*" className="hidden"
-                    onChange={handleAvatarUpload} disabled={uploadingAvatar} />
                 </label>
               </div>
-            </div>
-          )}
-
-          {/* ── STEP 3 — Socials ── */}
-          {step === 3 && (
-            <div className="flex flex-col gap-4">
-              <p className="text-sm mb-1" style={{ color: 'rgba(255,255,255,0.5)' }}>
-                All fields are optional. Adding social links builds buyer trust and helps you get more orders.
-              </p>
-              {[
-                { name: 'instagramUrl', label: 'Instagram', placeholder: 'https://instagram.com/username' },
-                { name: 'facebookUrl',  label: 'Facebook',  placeholder: 'https://facebook.com/username' },
-                { name: 'youtubeUrl',   label: 'YouTube',   placeholder: 'https://youtube.com/@username' },
-                { name: 'xUrl',         label: 'X (Twitter)', placeholder: 'https://x.com/username' },
-              ].map(field => (
-                <div key={field.name}>
-                  <Label optional>{field.label}</Label>
-                  <input type="url" name={field.name} className="stripe-input"
-                    placeholder={field.placeholder} value={form[field.name]} onChange={handleChange} />
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* ── STEP 4 — Agreement ── */}
-          {step === 4 && (
-            <div className="flex flex-col gap-5">
-              <div className="rounded-xl p-4 text-sm overflow-y-auto max-h-44 space-y-3"
-                style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.75)' }}>
-                <p><strong style={{ color: '#fff' }}>1. Code of Conduct:</strong> Users must treat everyone with respect. Harassment, abuse, or discrimination will result in immediate account suspension.</p>
-                <p><strong style={{ color: '#fff' }}>2. Real Identity:</strong> You confirm that your phone number belongs to you and that you are currently enrolled as a student.</p>
-                <p><strong style={{ color: '#fff' }}>3. Transactions:</strong> All payments must go through our Razorpay Escrow system. Off-platform transactions are a bannable offence.</p>
-                <p><strong style={{ color: '#fff' }}>4. Content:</strong> Services must be legal and campus-appropriate. Any illegal or plagiarised work will be removed immediately.</p>
-              </div>
-
-              <label className="flex items-start gap-3 cursor-pointer group">
-                <input type="checkbox" name="platformAgreementAccepted"
-                  checked={form.platformAgreementAccepted} onChange={handleChange}
-                  className="mt-0.5 w-5 h-5 rounded accent-[#635BFF] cursor-pointer" />
-                <span className="text-sm font-medium leading-snug" style={{ color: 'rgba(255,255,255,0.85)' }}>
-                  I have read and accept the{' '}
-                  <button
-                    type="button"
-                    onClick={(e) => { e.preventDefault(); setShowPolicy(true); }}
-                    className="font-semibold hover:underline"
-                    style={{ color: '#A5A1FF' }}
-                  >
-                    Platform Agreements &amp; Terms of Service
-                  </button>
-                </span>
-              </label>
-            </div>
-          )}
-
-          {/* ── Nav buttons ── */}
-          <div className="flex justify-between mt-8 pt-5" style={{ borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-            {step > 1 ? (
-              <button type="button" onClick={prevStep}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-colors"
-                style={{ color: 'rgba(255,255,255,0.65)', background: 'rgba(255,255,255,0.07)' }}
-                onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.12)'}
-                onMouseLeave={e => e.currentTarget.style.background = 'rgba(255,255,255,0.07)'}
-              >
-                <ChevronLeft className="h-4 w-4" /> Back
-              </button>
-            ) : <div />}
-
-            {step < 4 ? (
-              <button type="button" onClick={nextStep} className="btn-primary py-2 px-6">
-                Next <ChevronRight className="h-4 w-4" />
-              </button>
-            ) : (
-              <button onClick={handleSubmit} disabled={loading}
-                className="btn-primary py-2 px-6 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2">
-                {loading
-                  ? <><Loader className="h-4 w-4 animate-spin" /> Saving…</>
-                  : <><CheckCircle className="h-4 w-4" /> Complete Profile</>}
-              </button>
             )}
+
+            {/* Navigation Footer */}
+            <div style={{ display: 'flex', gap: '10px', marginTop: '24px' }}>
+              {step > 1 && (
+                <button
+                  type="button"
+                  onClick={prevStep}
+                  style={{
+                    fontFamily: FONT_STACK,
+                    height: '46px',
+                    padding: '0 16px',
+                    borderRadius: '10px',
+                    border: '1px solid #D1D5DB',
+                    backgroundColor: '#FFFFFF',
+                    color: '#374151',
+                    fontSize: '14px',
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <ChevronLeft style={{ width: 16, height: 16 }} /> Back
+                </button>
+              )}
+
+              {step < 4 ? (
+                <button
+                  type="button"
+                  onClick={nextStep}
+                  style={{
+                    fontFamily: FONT_STACK,
+                    flex: 1,
+                    height: '46px',
+                    borderRadius: '10px',
+                    border: 'none',
+                    backgroundColor: '#111827',
+                    color: '#FFFFFF',
+                    fontSize: '15px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  Continue <ChevronRight style={{ width: 17, height: 17 }} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSubmit}
+                  disabled={loading}
+                  style={{
+                    fontFamily: FONT_STACK,
+                    flex: 1,
+                    height: '46px',
+                    borderRadius: '10px',
+                    border: 'none',
+                    backgroundColor: '#111827',
+                    color: '#FFFFFF',
+                    fontSize: '15px',
+                    fontWeight: 600,
+                    cursor: loading ? 'not-allowed' : 'pointer',
+                    opacity: loading ? 0.6 : 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  {loading
+                    ? <><Loader style={{ width: 17, height: 17 }} className="animate-spin" /> Saving…</>
+                    : <>Enter Cosen <Check style={{ width: 17, height: 17 }} /></>}
+                </button>
+              )}
+            </div>
+
           </div>
         </div>
-      </div>
+      </main>
 
-      {/* Privacy Policy Modal */}
       {showPolicy && <PrivacyModal onClose={() => setShowPolicy(false)} />}
     </div>
   );

@@ -94,16 +94,21 @@ router.get('/stats', async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────
-// GET /api/admin/verifications — List pending ID verifications
+// GET /api/admin/verifications — List Seller KYC / ID verifications
 // ─────────────────────────────────────────────────────────────
 router.get('/verifications', async (req, res) => {
   try {
     const { status = 'pending' } = req.query;
-    const { data: users, error } = await supabase
+    let query = supabase
       .from('users')
-      .select('id, name, email, avatar_url, id_card_image_url, id_card_status, id_card_rejection_reason, department, year_of_study, dob, created_at')
-      .eq('id_card_status', status)
-      .order('created_at', { ascending: true });
+      .select('id, name, email, phone, is_phone_verified, upi_id, bio, skills, role, avatar_url, id_card_image_url, id_card_status, id_card_rejection_reason, department, year_of_study, dob, created_at')
+      .eq('id_card_status', status);
+
+    if (status === 'pending') {
+      query = query.not('id_card_image_url', 'is', null).neq('id_card_image_url', '');
+    }
+
+    const { data: users, error } = await query.order('created_at', { ascending: false });
 
     if (error) throw error;
     res.json({ success: true, users: users || [] });
@@ -125,7 +130,7 @@ router.put('/verifications/:userId/resolve', async (req, res) => {
 
     const { data: user, error: fetchErr } = await supabase
       .from('users')
-      .select('id, name, email, id_card_status')
+      .select('id, name, email, role, id_card_status')
       .eq('id', req.params.userId)
       .single();
 
@@ -138,9 +143,11 @@ router.put('/verifications/:userId/resolve', async (req, res) => {
     if (verdict === 'rejected') {
       if (!reason) return res.status(400).json({ success: false, message: 'Rejection reason is required' });
       updateData.id_card_rejection_reason = reason;
-      updateData.is_onboarding_complete = false; // force re-upload
     } else {
       updateData.id_card_rejection_reason = null;
+      if (user.role === 'student' || user.role === 'buyer') {
+        updateData.role = 'both';
+      }
     }
 
     const { error: updateErr } = await supabase
@@ -154,23 +161,23 @@ router.put('/verifications/:userId/resolve', async (req, res) => {
     createNotification({
       userId: user.id,
       type: verdict === 'approved' ? 'order_completed' : 'order_disputed',
-      title: verdict === 'approved' ? '✅ Student ID Verified!' : '❌ Student ID Rejected',
+      title: verdict === 'approved' ? '✅ Seller Verification Approved!' : '❌ Seller Verification Needs Update',
       body: verdict === 'approved'
-        ? 'Your student ID card has been verified. You can now post services and place orders on Cosen!'
-        : `Your student ID was rejected: "${reason}". Please re-upload a clearer ID card to continue.`,
-      link: verdict === 'rejected' ? '/onboarding' : '/browse',
+        ? 'Your details and Student ID card have been approved by Admin. You are now a Verified Seller and can post services on Cosen!'
+        : `Your seller verification was declined: "${reason}". Please update your details or upload a clearer ID card.`,
+      link: verdict === 'rejected' ? '/seller-verification' : '/services/new',
     });
 
     // Email notification (non-blocking)
     sendEmail({
       email: user.email,
-      subject: verdict === 'approved' ? '✅ You\'re Verified on Cosen!' : '⚠️ Student ID Verification Issue',
+      subject: verdict === 'approved' ? '✅ Seller Account Verified on Cosen!' : '⚠️ Seller Verification Update — Cosen',
       message: verdict === 'approved'
-        ? `Hi ${user.name},\n\nYour student ID card has been approved. Welcome to the Cosen marketplace!\n\nYou can now post services and place orders.\n\nTeam Cosen`
-        : `Hi ${user.name},\n\nYour student ID card verification was rejected.\n\nReason: ${reason}\n\nPlease log back into Cosen and re-upload a valid, clear photo of your student ID.\n\nTeam Cosen`,
+        ? `Hi ${user.name},\n\nGreat news! Your details and Student ID card have been approved by Admin.\n\nYour account is now Seller Verified — you can post services and start earning on Cosen.\n\nTeam Cosen`
+        : `Hi ${user.name},\n\nYour seller verification submission requires an update.\n\nAdmin Note: ${reason}\n\nPlease visit Cosen → Seller Verification to update your details and re-upload a clear photo of your Student ID card.\n\nTeam Cosen`,
     }).catch(err => console.error('[Admin] Verification email error:', err.message));
 
-    res.json({ success: true, message: `User ${verdict === 'approved' ? 'approved' : 'rejected'} successfully.` });
+    res.json({ success: true, message: `Seller verification ${verdict === 'approved' ? 'approved' : 'rejected'} successfully.` });
   } catch (error) {
     console.error('[Admin] Verification resolve error:', error);
     res.status(500).json({ success: false, message: 'Server error resolving verification' });

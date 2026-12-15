@@ -1,16 +1,19 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Camera, Edit3, Save, X, Star, MapPin, BookOpen,
+  Camera, Edit3, Save, X, Star, BookOpen,
   CheckCircle, AlertCircle, Phone, Shield, Loader,
   ChevronRight, LogIn, Plus, ExternalLink, User,
-  Grid3X3, Award, MessageCircle, Settings, Heart,
-  Calendar, Mail, Briefcase, GraduationCap, Sparkles,
+  Grid3X3, MessageCircle, Settings, Calendar, Mail,
+  Briefcase, GraduationCap, Sparkles, Check, Share2, BadgeCheck, Copy, Award,
+  Trash2, PauseCircle, PlayCircle, AlertTriangle,
 } from 'lucide-react';
 import useAuthStore from '../store/authStore';
 import api from '../lib/api';
 import LottieUrlRenderer from '../components/LottieUrlRenderer';
-import LottieLoader from '../components/LottieLoader';
+import ReviewSection from '../components/reviews/ReviewSection';
+
+const FONT_STACK = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 
 const SKILL_SUGGESTIONS = [
   'React', 'Python', 'Node.js', 'Graphic Design', 'UI/UX',
@@ -19,15 +22,30 @@ const SKILL_SUGGESTIONS = [
   'JavaScript', 'Java', 'C++', 'Content Writing', 'SEO',
 ];
 
+const YEARS = ['1st Year', '2nd Year', '3rd Year', '4th Year', 'Postgraduate'];
+
 const initials = (name = '') =>
   name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || '?';
 
-function AvatarPlaceholder({ name, size = 96 }) {
+function AvatarPlaceholder({ name, size = 104 }) {
   return (
-    <div className="flex items-center justify-center rounded-full font-bold text-white select-none"
-      style={{ width: size, height: size, fontSize: size * 0.35,
-        background: 'linear-gradient(135deg, #635BFF 0%, #00D4AA 100%)',
-        boxShadow: '0 8px 24px rgba(99,91,255,0.35)' }}>
+    <div
+      style={{
+        width: size,
+        height: size,
+        borderRadius: '50%',
+        backgroundColor: '#111827',
+        color: '#FFFFFF',
+        fontFamily: FONT_STACK,
+        fontSize: Math.round(size * 0.34),
+        fontWeight: 700,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        userSelect: 'none',
+        flexShrink: 0,
+      }}
+    >
       {initials(name)}
     </div>
   );
@@ -35,13 +53,87 @@ function AvatarPlaceholder({ name, size = 96 }) {
 
 function SkillChip({ label, onRemove }) {
   return (
-    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold"
-      style={{ background: 'rgba(99,91,255,0.08)', color: '#635BFF', border: '1px solid rgba(99,91,255,0.15)' }}>
+    <span
+      style={{
+        fontFamily: FONT_STACK,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '6px',
+        padding: '7px 13px',
+        borderRadius: '999px',
+        fontSize: '13px',
+        fontWeight: 500,
+        backgroundColor: '#FFFFFF',
+        color: '#111827',
+        border: '1px solid #D1D5DB',
+      }}
+    >
       {label}
-      {onRemove && <button type="button" onClick={onRemove} className="hover:opacity-70 ml-0.5">×</button>}
+      {onRemove && (
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Remove ${label}`}
+          style={{
+            background: 'none',
+            border: 'none',
+            padding: 0,
+            marginLeft: '2px',
+            color: '#6B7280',
+            cursor: 'pointer',
+            fontSize: '15px',
+            lineHeight: 1,
+          }}
+        >
+          ×
+        </button>
+      )}
     </span>
   );
 }
+
+const SOCIAL_PLATFORMS = [
+  {
+    key: 'instagramUrl',
+    label: 'Instagram',
+    placeholder: 'https://instagram.com/username',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="currentColor" style={{ width: 16, height: 16, flexShrink: 0 }}>
+        <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z" />
+      </svg>
+    ),
+  },
+  {
+    key: 'facebookUrl',
+    label: 'Facebook',
+    placeholder: 'https://facebook.com/username',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="currentColor" style={{ width: 16, height: 16, flexShrink: 0 }}>
+        <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+      </svg>
+    ),
+  },
+  {
+    key: 'youtubeUrl',
+    label: 'YouTube',
+    placeholder: 'https://youtube.com/@username',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="currentColor" style={{ width: 16, height: 16, flexShrink: 0 }}>
+        <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+      </svg>
+    ),
+  },
+  {
+    key: 'xUrl',
+    label: 'X (Twitter)',
+    placeholder: 'https://x.com/username',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="currentColor" style={{ width: 16, height: 16, flexShrink: 0 }}>
+        <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.736-8.843L1.255 2.25H8.08l4.253 5.622 5.911-5.622zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+      </svg>
+    ),
+  },
+];
 
 /* ════════════════════════════════════════════════════════════
    MAIN COMPONENT
@@ -52,25 +144,43 @@ export default function Profile() {
   const avatarInputRef = useRef(null);
   const bannerInputRef = useRef(null);
 
-  const [profile,   setProfile]   = useState(null);
-  const [services,  setServices]  = useState([]);
-  const [loading,   setLoading]   = useState(true);
-  const [saving,    setSaving]    = useState(false);
-  const [editing,   setEditing]   = useState(false);
-  const [toast,     setToast]     = useState(null); // { type:'success'|'error', msg }
-  const [skillInput,setSkillInput]= useState('');
-  const [avatarPrev,setAvatarPrev]= useState(null);
-  const [avatarFile,setAvatarFile]= useState(null);
-  const [bannerPrev,setBannerPrev]= useState(null);
-  const [bannerFile,setBannerFile]= useState(null);
-  const [activeTab, setActiveTab] = useState('services');
+  const [profile,      setProfile]      = useState(null);
+  const [services,     setServices]     = useState([]);
+  const [loading,      setLoading]      = useState(true);
+  const [saving,       setSaving]       = useState(false);
+  const [editing,      setEditing]      = useState(false);
+  const [upgrading,    setUpgrading]    = useState(false);
+  const [copiedLink,   setCopiedLink]   = useState(false);
+  const [toast,        setToast]        = useState(null);
+  const [skillInput,   setSkillInput]   = useState('');
+  const [avatarPrev,   setAvatarPrev]   = useState(null);
+  const [avatarFile,   setAvatarFile]   = useState(null);
+  const [bannerPrev,   setBannerPrev]   = useState(null);
+  const [bannerFile,   setBannerFile]   = useState(null);
+  const [activeTab,    setActiveTab]    = useState('services');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [confirmDeleteSvc, setConfirmDeleteSvc] = useState(null);
+  const [deletingSvcId, setDeletingSvcId] = useState(null);
+  const [togglingSvcId, setTogglingSvcId] = useState(null);
 
-  // Form state mirrors profile
   const [form, setForm] = useState({
     name: '', department: '', yearOfStudy: '', bio: '', phone: '', skills: [],
     instagramUrl: '', facebookUrl: '', youtubeUrl: '', xUrl: '', upiId: '',
   });
+
+  const baseInputStyle = {
+    fontFamily: FONT_STACK,
+    width: '100%',
+    height: '44px',
+    padding: '0 14px',
+    fontSize: '14.5px',
+    fontWeight: 400,
+    color: '#111827',
+    backgroundColor: '#FFFFFF',
+    border: '1px solid #D1D5DB',
+    borderRadius: '10px',
+    outline: 'none',
+  };
 
   /* ── Load data ─────────────────────────────────────────── */
   useEffect(() => {
@@ -80,19 +190,19 @@ export default function Profile() {
       try {
         const [profRes, svcRes] = await Promise.all([
           api.get('/users/me'),
-          api.get(`/services/user/${user._id}`),
+          api.get('/services/me'),
         ]);
         const p = profRes.data.user;
         setProfile(p);
         setUser(p);
         setServices(svcRes.data.services || []);
         setForm({
-          name:        p.name        || '',
-          department:  p.department  || '',
-          yearOfStudy: p.yearOfStudy || '',
-          bio:         p.bio         || '',
-          phone:       p.phone       || '',
-          skills:      Array.isArray(p.skills) ? p.skills : [],
+          name:         p.name         || '',
+          department:   p.department   || '',
+          yearOfStudy:  p.yearOfStudy  || '',
+          bio:          p.bio          || '',
+          phone:        p.phone        || '',
+          skills:       Array.isArray(p.skills) ? p.skills : [],
           instagramUrl: p.instagramUrl || '',
           facebookUrl:  p.facebookUrl  || '',
           youtubeUrl:   p.youtubeUrl   || '',
@@ -107,13 +217,44 @@ export default function Profile() {
     })();
   }, [user?._id]);
 
-  /* ── Toast helper ─────────────────────────────────────── */
   const showToast = (type, msg) => {
     setToast({ type, msg });
     setTimeout(() => setToast(null), 3500);
   };
 
-  /* ── Avatar preview ───────────────────────────────────── */
+  const handleToggleServiceActive = async (svc) => {
+    const id = svc._id || svc.id;
+    setTogglingSvcId(id);
+    try {
+      const { data } = await api.patch(`/services/${id}/toggle-active`);
+      if (data?.service) {
+        setServices(prev => prev.map(s => ((s._id || s.id) === id ? data.service : s)));
+        showToast('success', data.message || 'Service status updated.');
+      }
+    } catch (err) {
+      showToast('error', err.response?.data?.message || 'Failed to update service status.');
+    } finally {
+      setTogglingSvcId(null);
+    }
+  };
+
+  const handleRemoveService = async () => {
+    if (!confirmDeleteSvc) return;
+    const id = confirmDeleteSvc._id || confirmDeleteSvc.id;
+    setDeletingSvcId(id);
+    try {
+      const { data } = await api.delete(`/services/${id}`);
+      setServices(prev => prev.filter(s => (s._id || s.id) !== id));
+      setConfirmDeleteSvc(null);
+      showToast('success', data?.message || 'Service removed from Cosen.');
+    } catch (err) {
+      setConfirmDeleteSvc(null);
+      showToast('error', err.response?.data?.message || 'Could not remove service while active orders exist.');
+    } finally {
+      setDeletingSvcId(null);
+    }
+  };
+
   const handleAvatarChange = (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -130,15 +271,37 @@ export default function Profile() {
     setEditing(true);
   };
 
-  /* ── Skill management ─────────────────────────────────── */
   const addSkill = (skill) => {
     const s = skill.trim();
     if (!s || form.skills.includes(s)) return;
     setForm(f => ({ ...f, skills: [...f.skills, s] }));
     setSkillInput('');
   };
+
   const removeSkill = (skill) =>
     setForm(f => ({ ...f, skills: f.skills.filter(s => s !== skill) }));
+
+  const handleShareProfile = () => {
+    const url = `${window.location.origin}/profile/${profile?._id || user?._id}`;
+    navigator.clipboard?.writeText(url);
+    setCopiedLink(true);
+    showToast('success', 'Public profile link copied to clipboard!');
+    setTimeout(() => setCopiedLink(false), 2500);
+  };
+
+  const handleUpgradeSeller = async () => {
+    setUpgrading(true);
+    try {
+      const { data } = await api.patch('/users/me/role', { role: 'both' });
+      setProfile(data.user);
+      setUser(data.user);
+      showToast('success', 'Upgraded to Student + Seller! You can now post services.');
+    } catch {
+      showToast('error', 'Could not upgrade account right now.');
+    } finally {
+      setUpgrading(false);
+    }
+  };
 
   /* ── Save ─────────────────────────────────────────────── */
   const handleSave = async () => {
@@ -151,7 +314,7 @@ export default function Profile() {
         const formData = new FormData();
         formData.append('file', avatarFile);
         try {
-          const uploadRes = await api.post('/upload/image', formData, { headers: { 'Content-Type': 'multipart/form-data' }});
+          const uploadRes = await api.post('/upload/image', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
           avatarUrl = uploadRes.data.url;
         } catch {
           showToast('error', 'Avatar upload failed. Other changes still saved.');
@@ -162,7 +325,7 @@ export default function Profile() {
         const formData = new FormData();
         formData.append('file', bannerFile);
         try {
-          const uploadRes = await api.post('/upload/image', formData, { headers: { 'Content-Type': 'multipart/form-data' }});
+          const uploadRes = await api.post('/upload/image', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
           bannerUrl = uploadRes.data.url;
         } catch {
           showToast('error', 'Banner upload failed.');
@@ -170,12 +333,12 @@ export default function Profile() {
       }
 
       const { data } = await api.put('/users/me', {
-        name:        form.name,
-        department:  form.department,
-        yearOfStudy: form.yearOfStudy,
-        bio:         form.bio,
-        phone:       form.phone,
-        skills:      form.skills,
+        name:         form.name,
+        department:   form.department,
+        yearOfStudy:  form.yearOfStudy,
+        bio:          form.bio,
+        phone:        form.phone,
+        skills:       form.skills,
         avatarUrl,
         bannerUrl,
         upiId:        form.upiId,
@@ -190,7 +353,7 @@ export default function Profile() {
       setEditing(false);
       setAvatarFile(null);
       setBannerFile(null);
-      showToast('success', 'Profile saved successfully!');
+      showToast('success', 'Profile updated!');
     } catch (err) {
       showToast('error', err.response?.data?.message || 'Failed to save profile.');
     } finally {
@@ -205,12 +368,12 @@ export default function Profile() {
     setBannerFile(null);
     setBannerPrev(null);
     setForm({
-      name:        profile?.name        || '',
-      department:  profile?.department  || '',
-      yearOfStudy: profile?.yearOfStudy || '',
-      bio:         profile?.bio         || '',
-      phone:       profile?.phone       || '',
-      skills:      Array.isArray(profile?.skills) ? profile.skills : [],
+      name:         profile?.name         || '',
+      department:   profile?.department   || '',
+      yearOfStudy:  profile?.yearOfStudy  || '',
+      bio:          profile?.bio          || '',
+      phone:        profile?.phone        || '',
+      skills:       Array.isArray(profile?.skills) ? profile.skills : [],
       instagramUrl: profile?.instagramUrl || '',
       facebookUrl:  profile?.facebookUrl  || '',
       youtubeUrl:   profile?.youtubeUrl   || '',
@@ -220,582 +383,1672 @@ export default function Profile() {
   };
 
   /* ── Guard: not logged in ─────────────────────────────── */
-  if (!user) return (
-    <div className="min-h-screen bg-stripe-bg flex items-center justify-center pt-16 px-4">
-      <div className="stripe-card p-10 text-center max-w-sm w-full">
-        <div className="w-14 h-14 rounded-2xl bg-stripe-purple/10 flex items-center justify-center mx-auto mb-5">
-          <LogIn className="h-7 w-7 text-stripe-purple" />
+  if (!user) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          backgroundColor: '#FAFAFA',
+          fontFamily: FONT_STACK,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '80px 16px 32px',
+        }}
+      >
+        <div
+          style={{
+            backgroundColor: '#FFFFFF',
+            border: '1px solid #E5E7EB',
+            borderRadius: '16px',
+            padding: '36px 28px',
+            maxWidth: '380px',
+            width: '100%',
+            textAlign: 'center',
+          }}
+        >
+          <div
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: '12px',
+              backgroundColor: '#F3F4F6',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              margin: '0 auto 16px',
+              color: '#111827',
+            }}
+          >
+            <LogIn style={{ width: 22, height: 22 }} />
+          </div>
+          <h2 style={{ fontFamily: FONT_STACK, fontSize: '20px', fontWeight: 700, color: '#111827', margin: '0 0 6px' }}>
+            Sign in to view your profile
+          </h2>
+          <p style={{ fontFamily: FONT_STACK, fontSize: '14px', color: '#6B7280', margin: '0 0 22px' }}>
+            Manage your campus identity, skills, and listed services.
+          </p>
+          <Link
+            to="/login"
+            style={{
+              fontFamily: FONT_STACK,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              height: '44px',
+              backgroundColor: '#111827',
+              color: '#FFFFFF',
+              borderRadius: '10px',
+              fontSize: '14.5px',
+              fontWeight: 600,
+              textDecoration: 'none',
+            }}
+          >
+            Sign in <ChevronRight style={{ width: 16, height: 16 }} />
+          </Link>
         </div>
-        <h2 className="font-display font-bold text-stripe-slate text-xl mb-2">Sign in to view your profile</h2>
-        <p className="text-stripe-muted text-sm mb-6">Manage your info, skills, and listed services.</p>
-        <Link to="/login" className="btn-primary justify-center w-full py-3">
-          Sign in <ChevronRight className="h-4 w-4" />
-        </Link>
       </div>
-    </div>
-  );
+    );
+  }
 
-  if (loading) return (
-    <div className="min-h-screen pb-16 bg-stripe-bg">
-      <div className="w-full h-52 sm:h-64 skeleton-pulse rounded-none" />
-      <div className="max-w-4xl mx-auto px-4 sm:px-6">
-        <div className="relative -mt-20 mb-6">
-          <div className="bg-white rounded-2xl shadow-lg border p-6 sm:p-8" style={{ borderColor: '#E6EBF1' }}>
-            <div className="flex flex-col sm:flex-row gap-6">
-              <div className="relative shrink-0 -mt-20 sm:-mt-16 self-center sm:self-start">
-                <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full skeleton-pulse border-4 border-white" />
-              </div>
-              <div className="flex-1 text-center sm:text-left mt-2">
-                <div className="skeleton-pulse h-8 w-48 mx-auto sm:mx-0 mb-4" />
-                <div className="flex justify-center sm:justify-start gap-6 sm:gap-8 mb-6">
-                  <div className="skeleton-pulse h-12 w-16" />
-                  <div className="skeleton-pulse h-12 w-16" />
-                  <div className="skeleton-pulse h-12 w-16" />
-                </div>
-                <div className="flex justify-center sm:justify-start gap-3 mb-5">
-                  <div className="skeleton-pulse h-5 w-24 rounded-full" />
-                  <div className="skeleton-pulse h-5 w-24 rounded-full" />
-                  <div className="skeleton-pulse h-5 w-32 rounded-full" />
-                </div>
-                <div className="flex justify-center sm:justify-start gap-3">
-                  <div className="skeleton-pulse h-10 w-32 rounded-xl" />
-                  <div className="skeleton-pulse h-10 w-28 rounded-xl" />
+  /* ── Skeleton Loading ─────────────────────────────────── */
+  if (loading) {
+    return (
+      <div style={{ minHeight: '100vh', backgroundColor: '#FAFAFA', paddingTop: '64px', paddingBottom: '64px' }}>
+        <div className="w-full h-44 sm:h-52 skeleton-pulse rounded-none" />
+        <div style={{ maxWidth: '880px', margin: '0 auto', padding: '0 16px' }}>
+          <div style={{ marginTop: '-56px', marginBottom: '20px', backgroundColor: '#FFFFFF', borderRadius: '16px', border: '1px solid #E5E7EB', padding: '28px' }}>
+            <div className="flex flex-col sm:flex-row gap-6 items-center sm:items-start">
+              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full skeleton-pulse shrink-0" />
+              <div className="flex-1 w-full">
+                <div className="skeleton-pulse h-7 w-48 mb-3 mx-auto sm:mx-0" />
+                <div className="skeleton-pulse h-4 w-64 mb-5 mx-auto sm:mx-0" />
+                <div className="flex justify-center sm:justify-start gap-6">
+                  <div className="skeleton-pulse h-10 w-20" />
+                  <div className="skeleton-pulse h-10 w-20" />
+                  <div className="skeleton-pulse h-10 w-20" />
                 </div>
               </div>
-            </div>
-          </div>
-        </div>
-        <div className="bg-white rounded-2xl shadow-sm border mb-6" style={{ borderColor: '#E6EBF1' }}>
-          <div className="flex border-b" style={{ borderColor: '#E6EBF1' }}>
-             <div className="flex-1 py-4 flex justify-center"><div className="skeleton-pulse h-5 w-20" /></div>
-             <div className="flex-1 py-4 flex justify-center"><div className="skeleton-pulse h-5 w-16" /></div>
-             <div className="flex-1 py-4 flex justify-center"><div className="skeleton-pulse h-5 w-16" /></div>
-          </div>
-          <div className="p-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="rounded-xl border bg-white overflow-hidden" style={{ borderColor: '#E6EBF1' }}>
-                   <div className="skeleton-pulse w-full rounded-none" style={{ aspectRatio: '4/3' }} />
-                   <div className="p-4">
-                     <div className="skeleton-pulse h-4 w-full mb-2" />
-                     <div className="skeleton-pulse h-4 w-1/2 mb-4" />
-                     <div className="flex justify-between items-center">
-                       <div className="skeleton-pulse h-4 w-12" />
-                       <div className="skeleton-pulse h-4 w-16" />
-                     </div>
-                   </div>
-                </div>
-              ))}
             </div>
           </div>
         </div>
       </div>
-    </div>
-  );
+    );
+  }
 
   const displayAvatar = avatarPrev || profile?.avatar?.url;
+  const displayBanner = bannerPrev || profile?.bannerUrl;
   const totalReviews  = services.reduce((s, sv) => s + (sv.reviewCount || 0), 0);
-  const avgRating     = profile?.rating?.toFixed(1) || '—';
-  const memberSince   = profile?.createdAt ? new Date(profile.createdAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '—';
+  const avgRating     = profile?.rating ? Number(profile.rating).toFixed(1) : 'New';
+  const memberSince   = profile?.createdAt
+    ? new Date(profile.createdAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
+    : '—';
+  const isSeller = profile?.role === 'seller' || profile?.role === 'both' || profile?.role === 'admin';
+  const isSellerVerified =
+    profile?.role === 'admin' ||
+    ((profile?.role === 'seller' || profile?.role === 'both') && profile?.idCardStatus === 'approved');
+  const isVerificationPending = profile?.idCardStatus === 'pending' && Boolean(profile?.idCardImageUrl);
+
+  /* ── Campus Trust Score Calculation (Endowed Progress Psychology) ── */
+  const trustChecks = [
+    { done: Boolean(profile?.isEmailVerified), label: 'College email verified', action: null },
+    { done: Boolean(displayAvatar), label: 'Add profile photo', action: () => avatarInputRef.current?.click() },
+    { done: Boolean(profile?.bio?.trim()), label: 'Write a short bio', action: () => { setEditing(true); setActiveTab('about'); } },
+    { done: (profile?.skills?.length || 0) > 0, label: 'Add campus skills', action: () => { setEditing(true); setActiveTab('skills'); } },
+    { done: !isSeller || Boolean(profile?.upiId), label: 'Set UPI ID for payouts', action: () => { setEditing(true); setActiveTab('about'); } },
+  ];
+  const completedChecks = trustChecks.filter(c => c.done).length;
+  const trustPercent    = Math.round((completedChecks / trustChecks.length) * 100);
+  const missingChecks   = trustChecks.filter(c => !c.done);
 
   return (
-    <div className="min-h-screen pt-16 pb-16 bg-stripe-bg">
-
-      {/* Toast */}
+    <div
+      style={{
+        minHeight: '100vh',
+        paddingTop: '64px',
+        paddingBottom: '72px',
+        backgroundColor: '#FAFAFA',
+        fontFamily: FONT_STACK,
+        color: '#111827',
+        WebkitFontSmoothing: 'antialiased',
+      }}
+    >
+      {/* Toast Notification */}
       {toast && (
-        <div className={`fixed top-20 right-4 z-50 flex items-center gap-2.5 px-5 py-3.5 rounded-xl shadow-xl text-sm font-medium
-          ${toast.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'}`}>
-          {toast.type === 'success' ? <CheckCircle className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
-          {toast.msg}
+        <div
+          style={{
+            position: 'fixed',
+            top: '80px',
+            right: '16px',
+            zIndex: 50,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            padding: '12px 16px',
+            borderRadius: '12px',
+            fontSize: '13.5px',
+            fontWeight: 500,
+            boxShadow: '0 10px 25px -5px rgba(0,0,0,0.08)',
+            backgroundColor: toast.type === 'success' ? '#ECFDF5' : '#FEF2F2',
+            color: toast.type === 'success' ? '#065F46' : '#991B1B',
+            border: toast.type === 'success' ? '1px solid #A7F3D0' : '1px solid #FECACA',
+          }}
+        >
+          {toast.type === 'success'
+            ? <CheckCircle style={{ width: 17, height: 17, color: '#059669', flexShrink: 0 }} />
+            : <AlertCircle style={{ width: 17, height: 17, color: '#DC2626', flexShrink: 0 }} />}
+          <span>{toast.msg}</span>
         </div>
       )}
 
-      {/* ══ COVER BANNER ══ */}
-      <div className="relative w-full h-52 sm:h-64 group" style={{
-        background: (bannerPrev || profile?.bannerUrl)
-          ? `url(${bannerPrev || profile?.bannerUrl}) center/cover no-repeat`
-          : 'linear-gradient(135deg, #0A2540 0%, #635BFF 50%, #00D4AA 100%)',
-        backgroundSize: (bannerPrev || profile?.bannerUrl) ? 'cover' : '200% 200%',
-        animation: (bannerPrev || profile?.bannerUrl) ? 'none' : 'gradient-shift 8s ease infinite',
-      }}>
-        <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent" />
-        <button onClick={() => bannerInputRef.current?.click()}
-          className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/20 backdrop-blur-md text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all hover:bg-white/30 shadow-lg"
-          title="Change banner"><Camera className="h-4 w-4" /></button>
-        <input ref={bannerInputRef} type="file" accept="image/*" className="hidden" onChange={handleBannerChange} />
+      {/* ══ CLEAN EDITORIAL COVER BANNER (No neon animated rainbow) ══ */}
+      <div
+        className="group"
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: '180px',
+          background: displayBanner
+            ? `url(${displayBanner}) center/cover no-repeat`
+            : '#090D16',
+          borderBottom: '1px solid #1F2937',
+        }}
+      >
+        {!displayBanner && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              backgroundImage: 'radial-gradient(rgba(255,255,255,0.08) 1px, transparent 1px)',
+              backgroundSize: '24px 24px',
+              opacity: 0.6,
+            }}
+          />
+        )}
+        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(9,13,22,0.55), transparent)' }} />
+
+        <div style={{ maxWidth: '880px', margin: '0 auto', height: '100%', position: 'relative', padding: '16px' }}>
+          <button
+            type="button"
+            onClick={() => bannerInputRef.current?.click()}
+            style={{
+              fontFamily: FONT_STACK,
+              position: 'absolute',
+              top: '16px',
+              right: '16px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '7px 13px',
+              borderRadius: '999px',
+              backgroundColor: 'rgba(255,255,255,0.14)',
+              backdropFilter: 'blur(10px)',
+              border: '1px solid rgba(255,255,255,0.2)',
+              color: '#FFFFFF',
+              fontSize: '12px',
+              fontWeight: 500,
+              cursor: 'pointer',
+            }}
+            title="Change cover image"
+          >
+            <Camera style={{ width: 14, height: 14 }} />
+            <span>{displayBanner ? 'Change cover' : 'Add cover'}</span>
+          </button>
+          <input ref={bannerInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleBannerChange} />
+        </div>
       </div>
 
-      <div className="max-w-4xl mx-auto px-4 sm:px-6">
+      {/* ══ MAIN CONTAINER ══ */}
+      <div style={{ maxWidth: '880px', margin: '0 auto', padding: '0 16px' }}>
 
-        {/* ══ PROFILE HEADER — Instagram Style ══ */}
-        <div className="relative -mt-20 mb-6">
-          <div className="bg-white rounded-2xl shadow-lg border p-6 sm:p-8" style={{ borderColor: '#E6EBF1' }}>
-            <div className="flex flex-col sm:flex-row gap-6">
+        {/* ══ INSTAGRAM / THREADS PEER HEADER CARD ══ */}
+        <div
+          style={{
+            position: 'relative',
+            marginTop: '-56px',
+            marginBottom: '16px',
+            backgroundColor: '#FFFFFF',
+            borderRadius: '16px',
+            border: '1px solid #E5E7EB',
+            boxShadow: '0 1px 3px rgba(0,0,0,0.03), 0 10px 30px -10px rgba(0,0,0,0.04)',
+            padding: '24px 28px 28px',
+          }}
+        >
+          {/* Top Row: Avatar + Action Buttons */}
+          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+            {/* Avatar */}
+            <div style={{ position: 'relative', marginTop: '-64px', alignSelf: 'flex-start' }}>
+              <div
+                style={{
+                  padding: '4px',
+                  borderRadius: '50%',
+                  backgroundColor: '#FFFFFF',
+                  boxShadow: '0 4px 14px rgba(0,0,0,0.08)',
+                }}
+              >
+                {displayAvatar ? (
+                  <img
+                    src={displayAvatar}
+                    alt={profile?.name}
+                    style={{ width: 104, height: 104, borderRadius: '50%', objectFit: 'cover', display: 'block' }}
+                  />
+                ) : (
+                  <AvatarPlaceholder name={profile?.name} size={104} />
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => avatarInputRef.current?.click()}
+                style={{
+                  position: 'absolute',
+                  bottom: 4,
+                  right: 4,
+                  width: 32,
+                  height: 32,
+                  borderRadius: '50%',
+                  backgroundColor: '#111827',
+                  color: '#FFFFFF',
+                  border: '2px solid #FFFFFF',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                }}
+                title="Change profile photo"
+              >
+                <Camera style={{ width: 14, height: 14 }} />
+              </button>
+              <input ref={avatarInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleAvatarChange} />
+            </div>
 
-              {/* Avatar with gradient ring */}
-              <div className="relative shrink-0 -mt-20 sm:-mt-16 self-center sm:self-start">
-                <div className="p-1 rounded-full" style={{ background: 'linear-gradient(135deg, #635BFF, #00D4AA, #FF6B9D, #635BFF)', padding: '3px' }}>
-                  <div className="rounded-full p-0.5 bg-white">
-                    {displayAvatar
-                      ? <img src={displayAvatar} alt={profile?.name} className="w-28 h-28 sm:w-32 sm:h-32 rounded-full object-cover" />
-                      : <AvatarPlaceholder name={profile?.name} size={128} />}
+            {/* Action Bar */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+              {editing ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={cancelEdit}
+                    style={{
+                      fontFamily: FONT_STACK,
+                      height: '38px',
+                      padding: '0 15px',
+                      borderRadius: '10px',
+                      border: '1px solid #D1D5DB',
+                      backgroundColor: '#FFFFFF',
+                      color: '#374151',
+                      fontSize: '13.5px',
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <X style={{ width: 15, height: 15 }} /> Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    disabled={saving}
+                    style={{
+                      fontFamily: FONT_STACK,
+                      height: '38px',
+                      padding: '0 18px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      backgroundColor: '#111827',
+                      color: '#FFFFFF',
+                      fontSize: '13.5px',
+                      fontWeight: 600,
+                      cursor: saving ? 'not-allowed' : 'pointer',
+                      opacity: saving ? 0.65 : 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    {saving ? <Loader style={{ width: 15, height: 15 }} className="animate-spin" /> : <Save style={{ width: 15, height: 15 }} />}
+                    {saving ? 'Saving…' : 'Save changes'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setEditing(true)}
+                    style={{
+                      fontFamily: FONT_STACK,
+                      height: '38px',
+                      padding: '0 16px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      backgroundColor: '#111827',
+                      color: '#FFFFFF',
+                      fontSize: '13.5px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <Edit3 style={{ width: 14, height: 14 }} /> Edit profile
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleShareProfile}
+                    style={{
+                      fontFamily: FONT_STACK,
+                      height: '38px',
+                      padding: '0 14px',
+                      borderRadius: '10px',
+                      border: '1px solid #D1D5DB',
+                      backgroundColor: '#FFFFFF',
+                      color: '#374151',
+                      fontSize: '13.5px',
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    {copiedLink ? <Check style={{ width: 14, height: 14, color: '#059669' }} /> : <Share2 style={{ width: 14, height: 14 }} />}
+                    <span>{copiedLink ? 'Copied' : 'Share'}</span>
+                  </button>
+
+                  <Link
+                    to="/messages"
+                    style={{
+                      fontFamily: FONT_STACK,
+                      height: '38px',
+                      padding: '0 14px',
+                      borderRadius: '10px',
+                      border: '1px solid #D1D5DB',
+                      backgroundColor: '#FFFFFF',
+                      color: '#374151',
+                      fontSize: '13.5px',
+                      fontWeight: 500,
+                      textDecoration: 'none',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <MessageCircle style={{ width: 14, height: 14 }} /> Inbox
+                  </Link>
+
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(true)}
+                    title="Seller Rank & Fee Settings"
+                    style={{
+                      height: '38px',
+                      width: '38px',
+                      borderRadius: '10px',
+                      border: '1px solid #D1D5DB',
+                      backgroundColor: '#FFFFFF',
+                      color: '#374151',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Settings style={{ width: 15, height: 15 }} />
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Identity Block: Name + Verified Tick + Role Pill */}
+          <div style={{ marginTop: '16px' }}>
+            {editing ? (
+              <div style={{ maxWidth: '360px', marginBottom: '10px' }}>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 500, color: '#4B5563', marginBottom: '4px' }}>
+                  Full name
+                </label>
+                <input
+                  style={{ ...baseInputStyle, fontWeight: 600 }}
+                  value={form.name}
+                  onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+                  placeholder="Your full name"
+                />
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <h1
+                  style={{
+                    fontFamily: FONT_STACK,
+                    fontSize: '24px',
+                    fontWeight: 700,
+                    color: '#111827',
+                    letterSpacing: '-0.025em',
+                    margin: 0,
+                    lineHeight: 1.2,
+                  }}
+                >
+                  {profile?.name}
+                </h1>
+                {profile?.isEmailVerified && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      color: '#059669',
+                      backgroundColor: '#ECFDF5',
+                      padding: '3px 10px',
+                      borderRadius: '999px',
+                    }}
+                  >
+                    <BadgeCheck style={{ width: 14, height: 14 }} /> Verified Student
+                  </span>
+                )}
+                <span
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 500,
+                    color: '#4B5563',
+                    backgroundColor: '#F3F4F6',
+                    padding: '3px 10px',
+                    borderRadius: '999px',
+                  }}
+                >
+                  {isSeller ? 'Student + Seller' : 'Student Account'}
+                </span>
+              </div>
+            )}
+
+            {/* Subtitle: Department · Year · Joined · Email */}
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '6px 16px',
+                fontSize: '13.5px',
+                color: '#6B7280',
+                marginTop: '8px',
+              }}
+            >
+              {profile?.department && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#374151', fontWeight: 500 }}>
+                  <GraduationCap style={{ width: 15, height: 15, color: '#6B7280' }} />
+                  {profile.department}{profile?.yearOfStudy ? ` · ${profile.yearOfStudy}` : ''}
+                </span>
+              )}
+              {!profile?.department && profile?.yearOfStudy && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                  <BookOpen style={{ width: 14, height: 14 }} /> {profile.yearOfStudy}
+                </span>
+              )}
+              {profile?.email && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                  <Mail style={{ width: 14, height: 14 }} /> {profile.email}
+                </span>
+              )}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <Calendar style={{ width: 14, height: 14 }} /> Joined {memberSince}
+              </span>
+            </div>
+
+            {/* Bio */}
+            <div style={{ marginTop: '14px', maxWidth: '640px' }}>
+              {editing ? (
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                    <label style={{ fontSize: '12.5px', fontWeight: 500, color: '#4B5563' }}>Short bio</label>
+                    <span style={{ fontSize: '12px', color: '#9CA3AF' }}>{form.bio.length}/250</span>
                   </div>
+                  <textarea
+                    rows={2}
+                    maxLength={250}
+                    placeholder="Write a one-line intro for your classmates…"
+                    value={form.bio}
+                    onChange={e => setForm(f => ({ ...f, bio: e.target.value }))}
+                    style={{
+                      ...baseInputStyle,
+                      height: 'auto',
+                      padding: '10px 14px',
+                      resize: 'none',
+                      lineHeight: 1.5,
+                    }}
+                  />
                 </div>
-                <button onClick={() => avatarInputRef.current?.click()}
-                  className="absolute bottom-2 right-2 w-8 h-8 rounded-full bg-stripe-purple text-white flex items-center justify-center shadow-lg hover:scale-110 transition-transform border-2 border-white"
-                  title="Change avatar"><Camera className="h-3.5 w-3.5" /></button>
-                <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarChange} />
+              ) : profile?.bio ? (
+                <p style={{ fontFamily: FONT_STACK, fontSize: '14.5px', color: '#374151', lineHeight: 1.55, margin: 0 }}>
+                  {profile.bio}
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setEditing(true)}
+                  style={{
+                    fontFamily: FONT_STACK,
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    fontSize: '13.5px',
+                    color: '#6B7280',
+                    cursor: 'pointer',
+                    textDecoration: 'underline',
+                    textUnderlineOffset: '3px',
+                  }}
+                >
+                  + Add a short bio so classmates know what you do
+                </button>
+              )}
+            </div>
+
+            {/* Crisp Instagram-style Stats Strip */}
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '24px',
+                marginTop: '20px',
+                paddingTop: '18px',
+                borderTop: '1px solid #F3F4F6',
+              }}
+            >
+              <div>
+                <span style={{ fontSize: '16px', fontWeight: 700, color: '#111827' }}>{services.length}</span>{' '}
+                <span style={{ fontSize: '13.5px', color: '#6B7280' }}>services</span>
+              </div>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <Star style={{ width: 14, height: 14, color: '#F59E0B', fill: '#F59E0B' }} />
+                <span style={{ fontSize: '16px', fontWeight: 700, color: '#111827' }}>{avgRating}</span>{' '}
+                <span style={{ fontSize: '13.5px', color: '#6B7280' }}>rating</span>
+              </div>
+              <div>
+                <span style={{ fontSize: '16px', fontWeight: 700, color: '#111827' }}>{totalReviews}</span>{' '}
+                <span style={{ fontSize: '13.5px', color: '#6B7280' }}>reviews</span>
               </div>
 
-              {/* Info + Stats */}
-              <div className="flex-1 min-w-0 text-center sm:text-left">
-                <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-3">
-                  {editing
-                    ? <input className="stripe-input text-xl font-bold py-2" value={form.name}
-                        onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Your full name" />
-                    : <h1 className="text-2xl font-bold text-stripe-slate">{profile?.name}</h1>}
-                  {profile?.isEmailVerified && (
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 self-center sm:self-auto">
-                      <CheckCircle className="h-3 w-3" /> Verified Student
-                    </span>
-                  )}
-                </div>
-
-                {/* Instagram-style stats row */}
-                <div className="flex justify-center sm:justify-start gap-6 sm:gap-8 mb-4">
-                  {[
-                    { val: services.length, lbl: 'services' },
-                    { val: avgRating, lbl: 'rating' },
-                    { val: totalReviews, lbl: 'reviews' },
-                  ].map(s => (
-                    <div key={s.lbl} className="text-center">
-                      <div className="text-xl font-bold text-stripe-slate">{s.val}</div>
-                      <div className="text-xs text-stripe-muted capitalize">{s.lbl}</div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Meta tags */}
-                <div className="flex flex-wrap justify-center sm:justify-start gap-3 text-xs text-stripe-muted mb-4">
-                  {profile?.department && <span className="flex items-center gap-1"><GraduationCap className="h-3.5 w-3.5" /> {profile.department}</span>}
-                  {profile?.yearOfStudy && <span className="flex items-center gap-1"><BookOpen className="h-3.5 w-3.5" /> {profile.yearOfStudy}</span>}
-                  <span className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5" /> Joined {memberSince}</span>
-                  {profile?.email && <span className="flex items-center gap-1"><Mail className="h-3.5 w-3.5" /> {profile.email}</span>}
-                </div>
-
-                {/* Bio */}
-                {editing
-                  ? <textarea rows={2} className="stripe-input resize-none text-sm w-full" placeholder="Write a short bio…" value={form.bio}
-                      onChange={e => setForm(f => ({ ...f, bio: e.target.value }))} />
-                  : profile?.bio && <p className="text-sm text-stripe-steel leading-relaxed">{profile.bio}</p>}
-
-                {/* Action Buttons */}
-                <div className="flex justify-center sm:justify-start gap-3 mt-4">
-                  {editing ? (<>
-                    <button onClick={cancelEdit} className="btn-outline py-2 px-5 text-sm flex items-center gap-2"><X className="h-4 w-4" /> Cancel</button>
-                    <button onClick={handleSave} disabled={saving} className="btn-primary py-2 px-5 text-sm flex items-center gap-2 disabled:opacity-60">
-                      {saving ? <Loader className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} {saving ? 'Saving…' : 'Save Changes'}
-                    </button>
-                  </>) : (<>
-                    <button onClick={() => setEditing(true)} className="btn-primary py-2.5 px-6 text-sm flex items-center gap-2"><Edit3 className="h-4 w-4" /> Edit Profile</button>
-                    <Link to="/messages" className="btn-outline py-2.5 px-5 text-sm flex items-center gap-2"><MessageCircle className="h-4 w-4" /> Messages</Link>
-                    <button onClick={() => setSettingsOpen(true)} className="btn-ghost py-2.5 px-4 text-sm flex items-center gap-2" title="Settings"><Settings className="h-4 w-4" /></button>
-                  </>)}
-                </div>
-              </div>
+              {/* Seller Verification Status / CTA Pill */}
+              {isSellerVerified ? (
+                <span
+                  style={{
+                    fontFamily: FONT_STACK,
+                    marginLeft: 'auto',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '6px 12px',
+                    borderRadius: '999px',
+                    backgroundColor: '#ECFDF5',
+                    border: '1px solid #A7F3D0',
+                    color: '#047857',
+                    fontSize: '12.5px',
+                    fontWeight: 600,
+                  }}
+                >
+                  <BadgeCheck style={{ width: 14, height: 14 }} /> Seller Verified
+                </span>
+              ) : (
+                <Link
+                  to="/seller-verification"
+                  style={{
+                    fontFamily: FONT_STACK,
+                    marginLeft: 'auto',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '6px 12px',
+                    borderRadius: '999px',
+                    backgroundColor: isVerificationPending ? '#FFFBEB' : '#EEF2FF',
+                    color: isVerificationPending ? '#B45309' : '#4F46E5',
+                    border: `1px solid ${isVerificationPending ? '#FDE68A' : '#C7D2FE'}`,
+                    fontSize: '12.5px',
+                    fontWeight: 600,
+                    textDecoration: 'none',
+                  }}
+                >
+                  <Shield style={{ width: 13, height: 13 }} />
+                  {isVerificationPending
+                    ? 'Verification Pending'
+                    : profile?.idCardStatus === 'rejected'
+                      ? 'Re-submit Seller ID'
+                      : 'Verify as Seller'}
+                </Link>
+              )}
             </div>
           </div>
         </div>
 
-        {/* ══ INSTAGRAM-STYLE TABS ══ */}
-        <div className="bg-white rounded-2xl shadow-sm border mb-6" style={{ borderColor: '#E6EBF1' }}>
-          <div className="flex border-b" style={{ borderColor: 'var(--stripe-border, #E6EBF1)' }}>
+        {/* ══ PSYCHOLOGICAL CAMPUS TRUST METER (Shown only until 100% complete) ══ */}
+        {trustPercent < 100 && (
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              border: '1px solid #E5E7EB',
+              borderRadius: '14px',
+              padding: '18px 22px',
+              marginBottom: '16px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', gap: '12px' }}>
+              <div>
+                <span style={{ fontSize: '14px', fontWeight: 600, color: '#111827' }}>
+                  Campus Trust Strength: {trustPercent}%
+                </span>
+                <span style={{ fontSize: '12.5px', color: '#6B7280', marginLeft: '8px' }}>
+                  Complete profiles get 3× more responses from classmates
+                </span>
+              </div>
+              <span style={{ fontSize: '12px', fontWeight: 600, color: '#059669', flexShrink: 0 }}>
+                {completedChecks}/{trustChecks.length} done
+              </span>
+            </div>
+
+            <div style={{ height: '5px', width: '100%', backgroundColor: '#F3F4F6', borderRadius: '999px', overflow: 'hidden', marginBottom: '12px' }}>
+              <div
+                style={{
+                  height: '100%',
+                  width: `${trustPercent}%`,
+                  backgroundColor: '#111827',
+                  borderRadius: '999px',
+                  transition: 'width 0.3s ease',
+                }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              {missingChecks.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={item.action}
+                  style={{
+                    fontFamily: FONT_STACK,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '5px 11px',
+                    borderRadius: '999px',
+                    fontSize: '12px',
+                    fontWeight: 500,
+                    backgroundColor: '#F9FAFB',
+                    color: '#374151',
+                    border: '1px solid #E5E7EB',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Plus style={{ width: 12, height: 12 }} /> {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ══ TABS CONTAINER ══ */}
+        <div
+          style={{
+            backgroundColor: '#FFFFFF',
+            borderRadius: '16px',
+            border: '1px solid #E5E7EB',
+            overflow: 'hidden',
+            marginBottom: '24px',
+          }}
+        >
+          {/* Clean Monochrome Tab Bar */}
+          <div style={{ display: 'flex', borderBottom: '1px solid #E5E7EB', padding: '0 12px' }}>
             {[
-              { id: 'services', label: 'Services', icon: Grid3X3 },
-              { id: 'skills', label: 'Skills', icon: Sparkles },
-              { id: 'about', label: 'About', icon: User },
-            ].map(tab => (
-              <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-                className={`flex-1 flex items-center justify-center gap-2 py-4 text-sm font-semibold transition-all border-b-2 ${
-                  activeTab === tab.id
-                    ? 'text-stripe-purple border-stripe-purple bg-purple-50/30'
-                    : 'text-stripe-muted border-transparent hover:text-stripe-slate hover:bg-gray-50'}`}>
-                <tab.icon className="h-4 w-4" />
-                {tab.label}
-                {tab.id === 'services' && services.length > 0 && (
-                  <span className="text-[10px] bg-stripe-purple text-white px-1.5 py-0.5 rounded-full">{services.length}</span>
-                )}
-              </button>
-            ))}
+              { id: 'services', label: 'Services', count: services.length, icon: Grid3X3 },
+              { id: 'reviews',  label: 'Reviews',  count: profile?.reviewCount || 0, icon: Star },
+              { id: 'skills',   label: 'Skills & Topics', count: form.skills.length, icon: Sparkles },
+              { id: 'about',    label: 'Details & Payouts', count: null, icon: User },
+            ].map(tab => {
+              const active = activeTab === tab.id;
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  style={{
+                    fontFamily: FONT_STACK,
+                    flex: 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '7px',
+                    padding: '15px 10px',
+                    fontSize: '13.5px',
+                    fontWeight: active ? 600 : 500,
+                    color: active ? '#111827' : '#6B7280',
+                    backgroundColor: 'transparent',
+                    border: 'none',
+                    borderBottom: active ? '2px solid #111827' : '2px solid transparent',
+                    cursor: 'pointer',
+                    transition: 'color 0.15s ease',
+                  }}
+                >
+                  <Icon style={{ width: 15, height: 15 }} />
+                  <span>{tab.label}</span>
+                  {tab.count > 0 && (
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        padding: '1px 7px',
+                        borderRadius: '999px',
+                        backgroundColor: active ? '#111827' : '#F3F4F6',
+                        color: active ? '#FFFFFF' : '#4B5563',
+                      }}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
-          <div className="p-6">
+          <div style={{ padding: '24px' }}>
 
-            {/* ── Services Tab (Ecommerce Grid) ── */}
+            {/* ── TAB 1: SERVICES ── */}
             {activeTab === 'services' && (
               services.length === 0 ? (
-                <div className="text-center py-16">
-                  <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-purple-50 to-teal-50 flex items-center justify-center mx-auto mb-5 border border-stripe-border">
-                    <Briefcase className="h-8 w-8 text-stripe-muted" />
+                <div style={{ textAlign: 'center', padding: '48px 16px' }}>
+                  <div
+                    style={{
+                      width: 52,
+                      height: 52,
+                      borderRadius: '14px',
+                      backgroundColor: '#F3F4F6',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      margin: '0 auto 14px',
+                      color: '#4B5563',
+                    }}
+                  >
+                    <Briefcase style={{ width: 22, height: 22 }} />
                   </div>
-                  <h3 className="font-bold text-stripe-slate text-lg mb-2">No services yet</h3>
-                  <p className="text-stripe-muted text-sm mb-5 max-w-xs mx-auto">Start selling your skills to verified campus peers.</p>
-                  <Link to="/services/new" className="btn-primary py-2.5 px-6"><Plus className="h-4 w-4" /> Post Your First Service</Link>
+                  <h3 style={{ fontFamily: FONT_STACK, fontSize: '17px', fontWeight: 700, color: '#111827', margin: '0 0 6px' }}>
+                    {isSellerVerified ? 'No services listed yet' : 'Seller verification required'}
+                  </h3>
+                  <p style={{ fontFamily: FONT_STACK, fontSize: '14px', color: '#6B7280', maxWidth: '340px', margin: '0 auto 20px', lineHeight: 1.5 }}>
+                    {isSellerVerified
+                      ? 'Turn your coding, notes, design, cooking, or photography skills into campus income.'
+                      : isVerificationPending
+                        ? 'Your student details and College ID card are under Admin review. Service posting unlocks once approved.'
+                        : 'Verify your student details and College ID card with Admin to unlock service posting on Cosen.'}
+                  </p>
+                  <Link
+                    to={isSellerVerified ? '/services/new' : '/seller-verification'}
+                    style={{
+                      fontFamily: FONT_STACK,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      height: '42px',
+                      padding: '0 20px',
+                      borderRadius: '10px',
+                      backgroundColor: '#111827',
+                      color: '#FFFFFF',
+                      fontSize: '14px',
+                      fontWeight: 600,
+                      textDecoration: 'none',
+                    }}
+                  >
+                    {isSellerVerified ? (
+                      <>
+                        <Plus style={{ width: 16, height: 16 }} /> Post your first service
+                      </>
+                    ) : (
+                      <>
+                        <Shield style={{ width: 16, height: 16 }} />
+                        {isVerificationPending ? 'View Verification Status' : 'Verify as Seller'}
+                      </>
+                    )}
+                  </Link>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {services.map(s => (
-                    <Link key={s._id} to={`/services/${s._id}`}
-                      className="group rounded-xl border overflow-hidden hover:shadow-lg hover:-translate-y-1 transition-all bg-white"
-                      style={{ borderColor: 'var(--stripe-border, #E6EBF1)' }}>
-                      <div className="aspect-[4/3] bg-stripe-bg relative overflow-hidden">
-                        {(s.coverImageUrl || s.images?.[0])
-                          ? (s.coverImageUrl || s.images?.[0]).endsWith('.json') ? (
-                              <div className="w-full h-full flex items-center justify-center bg-slate-50 transition-transform duration-300 group-hover:scale-105 p-6">
-                                <LottieUrlRenderer url={s.coverImageUrl || s.images[0]} className="w-full h-full" />
-                              </div>
+                  {services.map(s => {
+                    const imgSrc = s.coverImageUrl || s.images?.[0]?.url || s.images?.[0];
+                    const svcId = s._id || s.id;
+                    const isSendiYouSvc = s.category === 'SendiYou';
+                    const isToggling = togglingSvcId === svcId;
+                    return (
+                      <div
+                        key={svcId}
+                        style={{
+                          backgroundColor: '#FFFFFF',
+                          border: '1px solid #E5E7EB',
+                          borderRadius: '12px',
+                          overflow: 'hidden',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          opacity: s.isActive !== false ? 1 : 0.85,
+                          transition: 'transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease',
+                        }}
+                        onMouseEnter={e => {
+                          e.currentTarget.style.borderColor = '#111827';
+                          e.currentTarget.style.transform = 'translateY(-2px)';
+                          e.currentTarget.style.boxShadow = '0 8px 20px -8px rgba(0,0,0,0.08)';
+                        }}
+                        onMouseLeave={e => {
+                          e.currentTarget.style.borderColor = '#E5E7EB';
+                          e.currentTarget.style.transform = 'translateY(0)';
+                          e.currentTarget.style.boxShadow = 'none';
+                        }}
+                      >
+                        <Link
+                          to={`/services/${svcId}`}
+                          style={{
+                            textDecoration: 'none',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            flex: 1,
+                          }}
+                        >
+                          <div style={{ aspectRatio: '4/3', backgroundColor: '#F3F4F6', position: 'relative', overflow: 'hidden' }}>
+                            {imgSrc ? (
+                              typeof imgSrc === 'string' && imgSrc.endsWith('.json') ? (
+                                <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
+                                  <LottieUrlRenderer url={imgSrc} className="w-full h-full" />
+                                </div>
+                              ) : (
+                                <img src={imgSrc} alt={s.title} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                              )
                             ) : (
-                              <img src={s.coverImageUrl || s.images[0]} alt={s.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
-                            )
-                          : <div className="w-full h-full flex items-center justify-center"><BookOpen className="h-10 w-10 text-stripe-muted opacity-40" /></div>}
-                        <div className="absolute top-3 right-3">
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full backdrop-blur-md shadow ${s.isActive !== false ? 'bg-emerald-500/90 text-white' : 'bg-gray-500/80 text-white'}`}>
-                            {s.isActive !== false ? 'Active' : 'Paused'}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="p-4">
-                        <h4 className="font-semibold text-stripe-slate text-sm truncate mb-2 group-hover:text-stripe-purple transition-colors">{s.title}</h4>
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1 text-xs text-stripe-muted">
-                            <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                            <span className="font-medium">{s.rating?.toFixed(1) || '0.0'}</span>
-                            <span>({s.reviewCount || 0})</span>
+                              <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9CA3AF' }}>
+                                <BookOpen style={{ width: 28, height: 28 }} />
+                              </div>
+                            )}
+
+                            <span
+                              style={{
+                                position: 'absolute',
+                                top: 10,
+                                left: 10,
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                color: '#111827',
+                                backgroundColor: 'rgba(255,255,255,0.92)',
+                                padding: '3px 9px',
+                                borderRadius: '999px',
+                              }}
+                            >
+                              {s.category}
+                            </span>
+
+                            <span
+                              style={{
+                                position: 'absolute',
+                                top: 10,
+                                right: 10,
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                padding: '3px 9px',
+                                borderRadius: '999px',
+                                backgroundColor: s.isActive !== false ? '#ECFDF5' : '#FFFBEB',
+                                color: s.isActive !== false ? '#059669' : '#B45309',
+                              }}
+                            >
+                              {s.isActive !== false ? 'Active' : 'Paused'}
+                            </span>
                           </div>
-                          <span className="text-sm font-bold text-stripe-slate">₹{s.price?.toLocaleString('en-IN')}</span>
+
+                          <div style={{ padding: '14px', flex: 1, display: 'flex', flexDirection: 'column' }}>
+                            <h4
+                              style={{
+                                fontFamily: FONT_STACK,
+                                fontSize: '14.5px',
+                                fontWeight: 600,
+                                color: '#111827',
+                                margin: '0 0 10px',
+                                lineHeight: 1.4,
+                                display: '-webkit-box',
+                                WebkitLineClamp: 2,
+                                WebkitBoxOrient: 'vertical',
+                                overflow: 'hidden',
+                              }}
+                            >
+                              {s.title}
+                            </h4>
+                            <div style={{ marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid #F3F4F6', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12.5px', color: '#4B5563' }}>
+                                <Star style={{ width: 13, height: 13, color: '#F59E0B', fill: '#F59E0B' }} />
+                                <strong style={{ color: '#111827' }}>{s.rating?.toFixed(1) || 'New'}</strong>
+                                {s.reviewCount > 0 && <span>({s.reviewCount})</span>}
+                              </span>
+                              <span style={{ fontSize: '14px', fontWeight: 700, color: '#111827' }}>
+                                {isSendiYouSvc ? 'Free' : `₹${Number(s.price || 0).toLocaleString('en-IN')}`}
+                              </span>
+                            </div>
+                          </div>
+                        </Link>
+
+                        {/* Seller Quick Management Footer */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '8px 12px',
+                            borderTop: '1px solid #F3F4F6',
+                            backgroundColor: '#FAFAFA',
+                          }}
+                        >
+                          {!isSendiYouSvc && (
+                            <button
+                              type="button"
+                              disabled={isToggling}
+                              onClick={() => handleToggleServiceActive(s)}
+                              style={{
+                                flex: 1,
+                                height: '30px',
+                                borderRadius: '7px',
+                                border: '1px solid #D1D5DB',
+                                backgroundColor: '#FFFFFF',
+                                color: '#374151',
+                                fontFamily: FONT_STACK,
+                                fontSize: '11.5px',
+                                fontWeight: 600,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '4px',
+                                cursor: isToggling ? 'wait' : 'pointer',
+                              }}
+                            >
+                              {isToggling ? (
+                                <Loader style={{ width: 12, height: 12 }} className="animate-spin" />
+                              ) : s.isActive !== false ? (
+                                <>
+                                  <PauseCircle style={{ width: 12, height: 12, color: '#D97706' }} /> Pause
+                                </>
+                              ) : (
+                                <>
+                                  <PlayCircle style={{ width: 12, height: 12, color: '#059669' }} /> Resume
+                                </>
+                              )}
+                            </button>
+                          )}
+
+                          {!isSendiYouSvc && (
+                            <Link
+                              to={`/services/new?edit=${svcId}`}
+                              style={{
+                                flex: 1,
+                                height: '30px',
+                                borderRadius: '7px',
+                                border: '1px solid #D1D5DB',
+                                backgroundColor: '#FFFFFF',
+                                color: '#111827',
+                                fontFamily: FONT_STACK,
+                                fontSize: '11.5px',
+                                fontWeight: 600,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '4px',
+                                textDecoration: 'none',
+                              }}
+                            >
+                              <Edit3 style={{ width: 12, height: 12 }} /> Edit
+                            </Link>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteSvc(s)}
+                            style={{
+                              flex: isSendiYouSvc ? 1 : '0 0 auto',
+                              height: '30px',
+                              padding: '0 10px',
+                              borderRadius: '7px',
+                              border: '1px solid #FECACA',
+                              backgroundColor: '#FEF2F2',
+                              color: '#DC2626',
+                              fontFamily: FONT_STACK,
+                              fontSize: '11.5px',
+                              fontWeight: 600,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '4px',
+                              cursor: 'pointer',
+                            }}
+                            title="Remove service from platform"
+                          >
+                            <Trash2 style={{ width: 12, height: 12 }} /> Remove
+                          </button>
                         </div>
                       </div>
+                    );
+                  })}
+
+                  {/* Add New Service Card — Shown ONLY to Admin-Approved Verified Sellers */}
+                  {isSellerVerified && (
+                    <Link
+                      to="/services/new"
+                      style={{
+                        borderRadius: '12px',
+                        border: '1.5px dashed #D1D5DB',
+                        backgroundColor: '#FAFAFA',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '32px 20px',
+                        minHeight: '210px',
+                        textDecoration: 'none',
+                        color: '#4B5563',
+                        transition: 'border-color 0.15s ease, color 0.15s ease',
+                      }}
+                      onMouseEnter={e => { e.currentTarget.style.borderColor = '#111827'; e.currentTarget.style.color = '#111827'; }}
+                      onMouseLeave={e => { e.currentTarget.style.borderColor = '#D1D5DB'; e.currentTarget.style.color = '#4B5563'; }}
+                    >
+                      <div style={{ width: 40, height: 40, borderRadius: '10px', backgroundColor: '#FFFFFF', border: '1px solid #E5E7EB', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
+                        <Plus style={{ width: 18, height: 18 }} />
+                      </div>
+                      <span style={{ fontSize: '13.5px', fontWeight: 600 }}>Post a new service</span>
                     </Link>
-                  ))}
-                  {/* Add new service card */}
-                  <Link to="/services/new"
-                    className="rounded-xl border-2 border-dashed flex flex-col items-center justify-center p-8 hover:border-stripe-purple hover:bg-purple-50/30 transition-all group min-h-[200px]"
-                    style={{ borderColor: '#E6EBF1' }}>
-                    <div className="w-12 h-12 rounded-2xl bg-stripe-bg flex items-center justify-center mb-3 group-hover:bg-stripe-purple/10 transition-colors">
-                      <Plus className="h-6 w-6 text-stripe-muted group-hover:text-stripe-purple transition-colors" />
-                    </div>
-                    <span className="text-sm font-semibold text-stripe-muted group-hover:text-stripe-purple transition-colors">Add New Service</span>
-                  </Link>
+                  )}
                 </div>
               )
             )}
 
-            {/* ── Skills Tab ── */}
+            {/* ── TAB 1B: REVIEWS RECEIVED ── */}
+            {activeTab === 'reviews' && (
+              <ReviewSection
+                mode="seller"
+                targetId={profile?._id || user?._id}
+                sellerId={profile?._id || user?._id}
+                title="Student Reviews Received"
+              />
+            )}
+
+            {/* ── TAB 2: SKILLS & TOPICS ── */}
             {activeTab === 'skills' && (
               <div>
-                <div className="flex flex-wrap gap-2.5 mb-5">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
+                  <div>
+                    <h3 style={{ fontFamily: FONT_STACK, fontSize: '15px', fontWeight: 600, color: '#111827', margin: 0 }}>
+                      Skills &amp; expertise
+                    </h3>
+                    <p style={{ fontSize: '13px', color: '#6B7280', margin: '2px 0 0' }}>
+                      Shown on your public profile so classmates can find you for projects.
+                    </p>
+                  </div>
+                  {!editing && (
+                    <button
+                      type="button"
+                      onClick={() => setEditing(true)}
+                      style={{
+                        fontFamily: FONT_STACK,
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid #D1D5DB',
+                        backgroundColor: '#FFFFFF',
+                        fontSize: '12.5px',
+                        fontWeight: 500,
+                        color: '#374151',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      + Manage skills
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: editing ? '20px' : '0' }}>
                   {form.skills.length === 0 && !editing && (
-                    <div className="text-center py-10 w-full">
-                      <Sparkles className="h-8 w-8 text-stripe-muted mx-auto mb-3 opacity-40" />
-                      <p className="text-stripe-muted text-sm">No skills listed yet. Click Edit Profile to add your skills.</p>
+                    <div style={{ width: '100%', textAlign: 'center', padding: '32px 16px', backgroundColor: '#FAFAFA', borderRadius: '12px', border: '1px dashed #E5E7EB' }}>
+                      <p style={{ fontSize: '13.5px', color: '#6B7280', margin: '0 0 12px' }}>
+                        You haven&apos;t added any skills yet.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setEditing(true)}
+                        style={{
+                          fontFamily: FONT_STACK,
+                          padding: '8px 16px',
+                          borderRadius: '8px',
+                          backgroundColor: '#111827',
+                          color: '#FFFFFF',
+                          border: 'none',
+                          fontSize: '13px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Add skills
+                      </button>
                     </div>
                   )}
                   {form.skills.map(s => (
                     <SkillChip key={s} label={s} onRemove={editing ? () => removeSkill(s) : null} />
                   ))}
                 </div>
-                {editing && (<>
-                  <div className="flex gap-2 mb-3">
-                    <input className="stripe-input flex-1 py-2 text-sm" placeholder="Type a skill and press Enter…"
-                      value={skillInput} onChange={e => setSkillInput(e.target.value)}
-                      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addSkill(skillInput); } }} />
-                    <button type="button" onClick={() => addSkill(skillInput)} className="btn-primary px-4 py-2 text-sm"><Plus className="h-4 w-4" /></button>
+
+                {editing && (
+                  <div style={{ backgroundColor: '#F9FAFB', padding: '16px', borderRadius: '12px', border: '1px solid #E5E7EB' }}>
+                    <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+                      <input
+                        style={{ ...baseInputStyle, flex: 1 }}
+                        placeholder="Type a skill (e.g. React, Video Editing) and press Enter…"
+                        value={skillInput}
+                        onChange={e => setSkillInput(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addSkill(skillInput); } }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => addSkill(skillInput)}
+                        style={{
+                          fontFamily: FONT_STACK,
+                          height: '44px',
+                          padding: '0 16px',
+                          borderRadius: '10px',
+                          border: 'none',
+                          backgroundColor: '#111827',
+                          color: '#FFFFFF',
+                          fontSize: '13.5px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Add
+                      </button>
+                    </div>
+
+                    <div style={{ fontSize: '12px', fontWeight: 500, color: '#6B7280', marginBottom: '8px' }}>
+                      Quick suggestions:
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      {SKILL_SUGGESTIONS.filter(s => !form.skills.includes(s)).slice(0, 12).map(s => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => addSkill(s)}
+                          style={{
+                            fontFamily: FONT_STACK,
+                            fontSize: '12.5px',
+                            fontWeight: 500,
+                            padding: '5px 11px',
+                            borderRadius: '999px',
+                            border: '1px solid #D1D5DB',
+                            backgroundColor: '#FFFFFF',
+                            color: '#374151',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          + {s}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {SKILL_SUGGESTIONS.filter(s => !form.skills.includes(s)).slice(0, 12).map(s => (
-                      <button key={s} type="button" onClick={() => addSkill(s)}
-                        className="text-xs px-3 py-1.5 rounded-full border text-stripe-steel hover:border-stripe-purple hover:text-stripe-purple hover:bg-purple-50/50 transition-all"
-                        style={{ borderColor: '#E6EBF1' }}>+ {s}</button>
-                    ))}
-                  </div>
-                </>)}
+                )}
               </div>
             )}
 
-            {/* ── About Tab ── */}
+            {/* ── TAB 3: DETAILS, PAYOUTS & SOCIALS ── */}
             {activeTab === 'about' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Bio */}
-                <div className="rounded-xl border p-5" style={{ borderColor: '#E6EBF1' }}>
-                  <h3 className="font-bold text-stripe-slate mb-3 flex items-center gap-2"><User className="h-4 w-4 text-stripe-purple" /> Bio</h3>
-                  {editing
-                    ? <textarea rows={4} className="stripe-input resize-none text-sm" placeholder="Tell buyers about yourself…" value={form.bio}
-                        onChange={e => setForm(f => ({ ...f, bio: e.target.value }))} />
-                    : <p className="text-sm text-stripe-steel leading-relaxed">{profile?.bio || <span className="text-stripe-muted italic">No bio yet.</span>}</p>}
-                </div>
-                {/* Education */}
-                <div className="rounded-xl border p-5" style={{ borderColor: '#E6EBF1' }}>
-                  <h3 className="font-bold text-stripe-slate mb-3 flex items-center gap-2"><GraduationCap className="h-4 w-4 text-stripe-purple" /> Education</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+                {/* Academic Info */}
+                <div style={{ border: '1px solid #E5E7EB', borderRadius: '12px', padding: '18px' }}>
+                  <h3 style={{ fontFamily: FONT_STACK, fontSize: '14.5px', fontWeight: 600, color: '#111827', margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                    <GraduationCap style={{ width: 16, height: 16, color: '#4B5563' }} /> Academic Details
+                  </h3>
                   {editing ? (
-                    <div className="space-y-3">
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                       <div>
-                        <label className="block text-xs font-semibold text-stripe-muted uppercase tracking-wider mb-1.5">Department / Major</label>
-                        <input className="stripe-input" value={form.department} onChange={e => setForm(f => ({ ...f, department: e.target.value }))} placeholder="e.g. Computer Science" />
+                        <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 500, color: '#4B5563', marginBottom: '5px' }}>
+                          Department / Major
+                        </label>
+                        <input
+                          style={baseInputStyle}
+                          value={form.department}
+                          onChange={e => setForm(f => ({ ...f, department: e.target.value }))}
+                          placeholder="e.g. Computer Science"
+                        />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-stripe-muted uppercase tracking-wider mb-1.5">Year of Study</label>
-                        <select className="stripe-input cursor-pointer" value={form.yearOfStudy} onChange={e => setForm(f => ({ ...f, yearOfStudy: e.target.value }))}>
-                          <option value="">Select year</option>
-                          {['1st Year','2nd Year','3rd Year','4th Year','Postgraduate'].map(y => <option key={y}>{y}</option>)}
+                        <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 500, color: '#4B5563', marginBottom: '5px' }}>
+                          Year of study
+                        </label>
+                        <select
+                          style={{ ...baseInputStyle, cursor: 'pointer' }}
+                          value={form.yearOfStudy}
+                          onChange={e => setForm(f => ({ ...f, yearOfStudy: e.target.value }))}
+                        >
+                          <option value="">Select year…</option>
+                          {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
                         </select>
                       </div>
                     </div>
                   ) : (
-                    <div className="space-y-3 text-sm">
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13.5px' }}>
                       {[
-                        { icon: Briefcase, lbl: 'Department', val: profile?.department },
-                        { icon: BookOpen, lbl: 'Year', val: profile?.yearOfStudy },
-                        { icon: Mail, lbl: 'Email', val: profile?.email },
+                        { lbl: 'Department', val: profile?.department },
+                        { lbl: 'Year of study', val: profile?.yearOfStudy },
+                        { lbl: 'College email', val: profile?.email },
                       ].map(r => (
-                        <div key={r.lbl} className="flex items-center gap-3">
-                          <r.icon className="h-4 w-4 text-stripe-muted shrink-0" />
-                          <span className="text-stripe-muted">{r.lbl}</span>
-                          <span className="font-medium text-stripe-slate ml-auto truncate max-w-[180px]">{r.val || '—'}</span>
+                        <div key={r.lbl} style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+                          <span style={{ color: '#6B7280' }}>{r.lbl}</span>
+                          <span style={{ fontWeight: 500, color: '#111827', textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {r.val || '—'}
+                          </span>
                         </div>
                       ))}
                     </div>
                   )}
                 </div>
-                {/* WhatsApp */}
-                <div className="rounded-xl border p-5" style={{ borderColor: '#E6EBF1' }}>
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="font-bold text-stripe-slate flex items-center gap-2"><Phone className="h-4 w-4 text-stripe-purple" /> WhatsApp</h3>
-                    {profile?.isPhoneVerified && (
-                      <span className="flex items-center gap-1 text-xs font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full">
-                        <Shield className="h-3 w-3" /> Verified
-                      </span>
-                    )}
-                  </div>
-                  {editing ? (
-                    <div>
-                      <div className="relative">
-                        <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stripe-muted" />
-                        <input type="tel" className="stripe-input pl-10" placeholder="+91 98765 43210" value={form.phone}
-                          onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
-                      </div>
-                      <p className="text-xs text-stripe-muted mt-1.5">Both parties must add a phone for WhatsApp chat.</p>
-                    </div>
-                  ) : (
-                    profile?.phone
-                      ? <div className="flex items-center gap-2 text-sm"><Phone className="h-4 w-4 text-stripe-muted" /><span className="font-medium text-stripe-slate">{profile.phone}</span></div>
-                      : <p className="text-stripe-muted text-sm">No phone added. Add your WhatsApp number to enable direct chat on orders.</p>
-                  )}
-                </div>
 
-                {/* UPI / Payment Details */}
-                <div className="rounded-xl border p-5" style={{ borderColor: '#E6EBF1' }}>
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="font-bold text-stripe-slate flex items-center gap-2">
-                      <svg className="h-4 w-4 text-stripe-purple" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>
-                      </svg>
-                      Payment Details
+                {/* Payouts / UPI Details */}
+                <div style={{ border: '1px solid #E5E7EB', borderRadius: '12px', padding: '18px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
+                    <h3 style={{ fontFamily: FONT_STACK, fontSize: '14.5px', fontWeight: 600, color: '#111827', margin: 0, display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      <Briefcase style={{ width: 16, height: 16, color: '#4B5563' }} /> UPI Payout ID
                     </h3>
                     {profile?.upiId && (
-                      <span className="flex items-center gap-1 text-xs font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full">
-                        <CheckCircle className="h-3 w-3" /> UPI Set
+                      <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#059669', backgroundColor: '#ECFDF5', padding: '2px 8px', borderRadius: '999px' }}>
+                        Active
                       </span>
                     )}
                   </div>
                   {editing ? (
                     <div>
-                      <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stripe-muted text-xs font-bold">₹</span>
-                        <input
-                          type="text"
-                          className="stripe-input pl-7"
-                          placeholder="e.g. name@paytm or 9876543210@upi"
-                          value={form.upiId}
-                          onChange={e => setForm(f => ({ ...f, upiId: e.target.value.trim() }))}
-                        />
+                      <input
+                        type="text"
+                        style={baseInputStyle}
+                        placeholder="e.g. name@okaxis or 9876543210@ybl"
+                        value={form.upiId}
+                        onChange={e => setForm(f => ({ ...f, upiId: e.target.value.trim() }))}
+                      />
+                      <p style={{ fontSize: '12px', color: '#6B7280', margin: '6px 0 0' }}>
+                        Earnings from completed escrow orders are transferred directly to this UPI ID.
+                      </p>
+                    </div>
+                  ) : profile?.upiId ? (
+                    <div>
+                      <div style={{ fontSize: '14.5px', fontWeight: 600, color: '#111827', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
+                        {profile.upiId}
                       </div>
-                      <p className="text-xs text-stripe-muted mt-1.5 flex items-center gap-1">
-                        <AlertCircle className="h-3 w-3 shrink-0" />
-                        Required to receive payments for completed orders. Admin will transfer via UPI.
+                      <p style={{ fontSize: '12px', color: '#6B7280', margin: '4px 0 0' }}>
+                        Ready to receive payouts for completed orders.
                       </p>
                     </div>
                   ) : (
-                    profile?.upiId
-                      ? <div className="flex items-center gap-2 text-sm">
-                          <span className="font-bold text-stripe-purple">₹</span>
-                          <span className="font-mono font-semibold text-stripe-slate">{profile.upiId}</span>
-                        </div>
-                      : <div className="flex items-start gap-2 text-sm">
-                          <AlertCircle className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" />
-                          <p className="text-stripe-muted">
-                            No UPI ID added.{' '}
-                            <button onClick={() => setEditing(true)} className="text-stripe-purple hover:underline font-medium">Add it in Edit Profile</button>
-                            {' '}to receive payments when orders are completed.
-                          </p>
-                        </div>
+                    <div>
+                      <p style={{ fontSize: '13.5px', color: '#6B7280', margin: '0 0 10px', lineHeight: 1.5 }}>
+                        Add your UPI ID so you can get paid immediately when buyers complete your orders.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setEditing(true)}
+                        style={{
+                          fontFamily: FONT_STACK,
+                          fontSize: '13px',
+                          fontWeight: 600,
+                          color: '#111827',
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          textDecoration: 'underline',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        + Add UPI ID
+                      </button>
+                    </div>
                   )}
                 </div>
 
-                {/* Social Media Links */}
-                <div className="rounded-xl border p-5 md:col-span-2" style={{ borderColor: '#E6EBF1' }}>
-                  <h3 className="font-bold text-stripe-slate mb-4 flex items-center gap-2">
-                    <ExternalLink className="h-4 w-4 text-stripe-purple" /> Social Media
+                {/* WhatsApp Coordination */}
+                <div style={{ border: '1px solid #E5E7EB', borderRadius: '12px', padding: '18px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+                    <h3 style={{ fontFamily: FONT_STACK, fontSize: '14.5px', fontWeight: 600, color: '#111827', margin: 0, display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      <Phone style={{ width: 16, height: 16, color: '#4B5563' }} /> WhatsApp Number
+                    </h3>
+                    {profile?.isPhoneVerified && (
+                      <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#059669', backgroundColor: '#ECFDF5', padding: '2px 8px', borderRadius: '999px' }}>
+                        Verified
+                      </span>
+                    )}
+                  </div>
+                  {editing ? (
+                    <div>
+                      <input
+                        type="tel"
+                        style={baseInputStyle}
+                        placeholder="+91 98765 43210"
+                        value={form.phone}
+                        onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
+                      />
+                      <p style={{ fontSize: '12px', color: '#6B7280', margin: '6px 0 0' }}>
+                        Only shared inside active orders for quick coordination.
+                      </p>
+                    </div>
+                  ) : profile?.phone ? (
+                    <div style={{ fontSize: '14px', fontWeight: 500, color: '#111827' }}>
+                      {profile.phone}
+                    </div>
+                  ) : (
+                    <p style={{ fontSize: '13.5px', color: '#6B7280', margin: 0 }}>
+                      No number added yet.
+                    </p>
+                  )}
+                </div>
+
+                {/* Social Links */}
+                <div style={{ border: '1px solid #E5E7EB', borderRadius: '12px', padding: '18px' }}>
+                  <h3 style={{ fontFamily: FONT_STACK, fontSize: '14.5px', fontWeight: 600, color: '#111827', margin: '0 0 12px', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                    <ExternalLink style={{ width: 16, height: 16, color: '#4B5563' }} /> Social Profiles
                   </h3>
                   {editing ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {[
-                        {
-                          key: 'instagramUrl', label: 'Instagram', placeholder: 'https://instagram.com/username',
-                          color: '#E1306C',
-                          icon: <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4 shrink-0"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
-                        },
-                        {
-                          key: 'facebookUrl', label: 'Facebook', placeholder: 'https://facebook.com/username',
-                          color: '#1877F2',
-                          icon: <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4 shrink-0"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
-                        },
-                        {
-                          key: 'youtubeUrl', label: 'YouTube', placeholder: 'https://youtube.com/@username',
-                          color: '#FF0000',
-                          icon: <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4 shrink-0"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
-                        },
-                        {
-                          key: 'xUrl', label: 'X (Twitter)', placeholder: 'https://x.com/username',
-                          color: '#000000',
-                          icon: <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4 shrink-0"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.736-8.843L1.255 2.25H8.08l4.253 5.622 5.911-5.622zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
-                        },
-                      ].map(({ key, label, placeholder, color, icon }) => (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      {SOCIAL_PLATFORMS.map(({ key, label, placeholder, icon }) => (
                         <div key={key}>
-                          <label className="block text-xs font-semibold text-stripe-muted uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-                            <span style={{ color }}>{icon}</span> {label}
+                          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 500, color: '#4B5563', marginBottom: '4px' }}>
+                            {icon} {label}
                           </label>
-                          <input type="url" className="stripe-input text-sm" placeholder={placeholder}
-                            value={form[key]} onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))} />
+                          <input
+                            type="url"
+                            style={baseInputStyle}
+                            placeholder={placeholder}
+                            value={form[key]}
+                            onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))}
+                          />
                         </div>
                       ))}
                     </div>
-                  ) : (
-                    (() => {
-                      const links = [
-                        {
-                          url: profile?.instagramUrl, label: 'Instagram', color: '#E1306C',
-                          icon: <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
-                        },
-                        {
-                          url: profile?.facebookUrl, label: 'Facebook', color: '#1877F2',
-                          icon: <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
-                        },
-                        {
-                          url: profile?.youtubeUrl, label: 'YouTube', color: '#FF0000',
-                          icon: <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
-                        },
-                        {
-                          url: profile?.xUrl, label: 'X (Twitter)', color: '#000000',
-                          icon: <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.736-8.843L1.255 2.25H8.08l4.253 5.622 5.911-5.622zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
-                        },
-                      ].filter(l => l.url);
-
-                      if (links.length === 0) return (
-                        <p className="text-sm text-stripe-muted">
-                          No social links added yet.{' '}
-                          <button onClick={() => setEditing(true)} className="text-stripe-purple hover:underline font-medium">Add them in Edit Profile</button>
-                        </p>
-                      );
-
+                  ) : (() => {
+                    const activeLinks = SOCIAL_PLATFORMS.filter(p => profile?.[p.key]);
+                    if (activeLinks.length === 0) {
                       return (
-                        <div className="flex flex-wrap gap-3">
-                          {links.map(({ url, label, color, icon }) => (
-                            <a key={label} href={url} target="_blank" rel="noopener noreferrer"
-                              className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all hover:-translate-y-0.5 hover:shadow-md"
-                              style={{ background: `${color}12`, border: `1px solid ${color}30`, color }}>
-                              {icon} {label}
-                            </a>
-                          ))}
+                        <div>
+                          <p style={{ fontSize: '13.5px', color: '#6B7280', margin: '0 0 8px' }}>
+                            No social links connected yet.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setEditing(true)}
+                            style={{
+                              fontFamily: FONT_STACK,
+                              fontSize: '13px',
+                              fontWeight: 600,
+                              color: '#111827',
+                              background: 'none',
+                              border: 'none',
+                              padding: 0,
+                              textDecoration: 'underline',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            + Connect socials
+                          </button>
                         </div>
                       );
-                    })()
-                  )}
+                    }
+                    return (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        {activeLinks.map(({ key, label, icon }) => (
+                          <a
+                            key={key}
+                            href={profile[key]}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '7px 12px',
+                              borderRadius: '999px',
+                              border: '1px solid #D1D5DB',
+                              backgroundColor: '#FFFFFF',
+                              color: '#111827',
+                              fontSize: '12.5px',
+                              fontWeight: 500,
+                              textDecoration: 'none',
+                            }}
+                          >
+                            {icon} {label}
+                          </a>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
+
               </div>
             )}
+
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="flex flex-wrap justify-center gap-4 text-sm text-stripe-muted">
-          <Link to="/dashboard" className="hover:text-stripe-purple transition-colors">Dashboard</Link>
+        {/* Clean Footer Links */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: '16px', fontSize: '13.5px', color: '#6B7280' }}>
+          <Link to="/dashboard" style={{ color: '#4B5563', textDecoration: 'none', fontWeight: 500 }}>Dashboard</Link>
           <span>·</span>
-          <Link to="/browse" className="hover:text-stripe-purple transition-colors">Browse Services</Link>
+          <Link to="/browse" style={{ color: '#4B5563', textDecoration: 'none', fontWeight: 500 }}>Browse Services</Link>
           <span>·</span>
-          <button onClick={() => { useAuthStore.getState().logout(); navigate('/'); }}
-            className="hover:text-red-500 transition-colors">Logout</button>
+          <button
+            type="button"
+            onClick={() => { useAuthStore.getState().logout(); navigate('/'); }}
+            style={{ fontFamily: FONT_STACK, background: 'none', border: 'none', padding: 0, fontSize: '13.5px', fontWeight: 500, color: '#DC2626', cursor: 'pointer' }}
+          >
+            Log out
+          </button>
         </div>
 
       </div>
+
+      {confirmDeleteSvc && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 55,
+            backgroundColor: 'rgba(17,24,39,0.48)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            fontFamily: FONT_STACK,
+          }}
+          onClick={() => !deletingSvcId && setConfirmDeleteSvc(null)}
+        >
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '16px',
+              border: '1px solid #E5E7EB',
+              padding: '26px',
+              width: '100%',
+              maxWidth: '400px',
+              boxShadow: '0 24px 48px -12px rgba(0,0,0,0.2)',
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: '10px',
+                  backgroundColor: '#FEF2F2',
+                  border: '1px solid #FECACA',
+                  color: '#DC2626',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <AlertTriangle style={{ width: 20, height: 20 }} />
+              </div>
+              <div>
+                <h3 style={{ fontSize: '17px', fontWeight: 700, color: '#111827', margin: 0 }}>
+                  Remove service from Cosen?
+                </h3>
+                <p style={{ fontSize: '12.5px', color: '#6B7280', margin: '2px 0 0' }}>
+                  This permanently removes your listing
+                </p>
+              </div>
+            </div>
+
+            <p style={{ fontSize: '14px', color: '#4B5563', lineHeight: 1.55, margin: '0 0 22px' }}>
+              Students will no longer be able to find or order{' '}
+              <strong style={{ color: '#111827', fontWeight: 600 }}>{confirmDeleteSvc.title}</strong>. If you only want to hide it temporarily, use <strong>Pause</strong> instead.
+            </p>
+
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button
+                type="button"
+                disabled={Boolean(deletingSvcId)}
+                onClick={() => setConfirmDeleteSvc(null)}
+                style={{
+                  flex: 1,
+                  height: '42px',
+                  borderRadius: '10px',
+                  border: '1px solid #D1D5DB',
+                  backgroundColor: '#FFFFFF',
+                  color: '#374151',
+                  fontFamily: FONT_STACK,
+                  fontSize: '14px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(deletingSvcId)}
+                onClick={handleRemoveService}
+                style={{
+                  flex: 1,
+                  height: '42px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: '#DC2626',
+                  color: '#FFFFFF',
+                  fontFamily: FONT_STACK,
+                  fontSize: '14px',
+                  fontWeight: 600,
+                  cursor: deletingSvcId ? 'wait' : 'pointer',
+                  opacity: deletingSvcId ? 0.65 : 1,
+                }}
+              >
+                {deletingSvcId ? 'Removing…' : 'Remove Service'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} user={profile} />
     </div>
   );
 }
 
+/* ── Seller Ranking & Fee Modal ─────────────────────────── */
 function SettingsModal({ open, onClose, user }) {
   if (!open) return null;
-  const rank = user?.rank || 'bronze';
+  const rank = (user?.rank || 'bronze').toLowerCase();
+
+  const tiers = [
+    { id: 'bronze', name: 'Bronze', req: '0+ orders',   fee: '10% platform fee', desc: 'Default campus seller tier for all verified students.' },
+    { id: 'silver', name: 'Silver', req: '100+ orders', fee: '6% platform fee',  desc: 'Unlocked after 100 completed orders with strong ratings.' },
+    { id: 'gold',   name: 'Gold',   req: '200+ orders', fee: '3% platform fee',  desc: 'Top campus earner status — keep 97% of every order.' },
+  ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" style={{ margin: 0 }}>
-      <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        <div className="flex justify-between items-center p-5 border-b" style={{ borderColor: '#E6EBF1' }}>
-          <h2 className="text-xl font-bold text-stripe-slate flex items-center gap-2">
-            <Settings className="h-5 w-5 text-stripe-purple" /> Profile Settings
-          </h2>
-          <button onClick={onClose} className="p-2 text-stripe-muted hover:bg-gray-100 rounded-full transition-colors">
-            <X className="h-5 w-5" />
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 50,
+        backgroundColor: 'rgba(9,13,22,0.55)',
+        backdropFilter: 'blur(4px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '16px',
+        fontFamily: FONT_STACK,
+      }}
+      onClick={onClose}
+    >
+      <div
+        style={{
+          backgroundColor: '#FFFFFF',
+          borderRadius: '16px',
+          border: '1px solid #E5E7EB',
+          width: '100%',
+          maxWidth: '460px',
+          overflow: 'hidden',
+          boxShadow: '0 20px 50px -12px rgba(0,0,0,0.2)',
+        }}
+        onClick={e => e.stopPropagation()}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 22px', borderBottom: '1px solid #E5E7EB' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Award style={{ width: 18, height: 18, color: '#111827' }} />
+            <h2 style={{ fontFamily: FONT_STACK, fontSize: '17px', fontWeight: 700, color: '#111827', margin: 0 }}>
+              Seller Rank &amp; Commission
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ background: 'none', border: 'none', padding: '4px', cursor: 'pointer', color: '#6B7280' }}
+          >
+            <X style={{ width: 18, height: 18 }} />
           </button>
         </div>
-        
-        <div className="flex border-b" style={{ borderColor: '#E6EBF1' }}>
-          <button className="flex-1 py-3 text-sm font-semibold border-b-2 transition-colors border-stripe-purple text-stripe-purple">
-            Ranking System
-          </button>
-        </div>
 
-        <div className="p-6">
-          <div className="space-y-6">
-            <div className="text-center p-4 bg-purple-50 rounded-xl border border-purple-100">
-              <p className="text-sm font-semibold text-stripe-purple mb-1">Your Current Rank</p>
-              <div className="text-2xl font-black text-stripe-slate uppercase tracking-wider">{rank}</div>
-            </div>
+        <div style={{ padding: '22px' }}>
+          <div style={{ backgroundColor: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '12px', padding: '16px', textAlign: 'center', marginBottom: '18px' }}>
+            <div style={{ fontSize: '12px', fontWeight: 500, color: '#6B7280', marginBottom: '2px' }}>Your current seller tier</div>
+            <div style={{ fontSize: '22px', fontWeight: 700, color: '#111827', textTransform: 'capitalize' }}>{rank}</div>
+          </div>
 
-            <div className="space-y-4">
-              <div className={`p-4 rounded-xl border ${rank === 'bronze' ? 'border-amber-700/50 bg-amber-50' : 'border-gray-200'}`}>
-                <div className="flex justify-between items-center mb-1">
-                  <h3 className="font-bold text-amber-700">Bronze</h3>
-                  <span className="text-xs font-semibold bg-black/5 px-2 py-0.5 rounded-full">New Users</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {tiers.map(t => {
+              const active = rank === t.id;
+              return (
+                <div
+                  key={t.id}
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: '12px',
+                    border: active ? '1.5px solid #111827' : '1px solid #E5E7EB',
+                    backgroundColor: active ? '#F9FAFB' : '#FFFFFF',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '14.5px', fontWeight: 600, color: '#111827' }}>{t.name}</span>
+                      {active && (
+                        <span style={{ fontSize: '11px', fontWeight: 600, backgroundColor: '#111827', color: '#FFFFFF', padding: '1px 8px', borderRadius: '999px' }}>
+                          Current
+                        </span>
+                      )}
+                    </div>
+                    <span style={{ fontSize: '12px', fontWeight: 600, color: '#059669' }}>{t.fee}</span>
+                  </div>
+                  <div style={{ fontSize: '12.5px', color: '#6B7280', lineHeight: 1.45 }}>
+                    {t.desc} <span style={{ color: '#374151', fontWeight: 500 }}>({t.req})</span>
+                  </div>
                 </div>
-                <p className="text-sm text-stripe-muted">Default rank. You pay a <strong>10% platform fee</strong> per service.</p>
-              </div>
-
-              <div className={`p-4 rounded-xl border ${rank === 'silver' ? 'border-slate-400 bg-slate-50' : 'border-gray-200'}`}>
-                <div className="flex justify-between items-center mb-1">
-                  <h3 className="font-bold text-slate-500">Silver</h3>
-                  <span className="text-xs font-semibold bg-black/5 px-2 py-0.5 rounded-full">100 Orders</span>
-                </div>
-                <p className="text-sm text-stripe-muted">Achieved after completing 100 valid orders. Platform fee reduced to <strong>6%</strong>.</p>
-              </div>
-
-              <div className={`p-4 rounded-xl border ${rank === 'gold' ? 'border-yellow-500 bg-yellow-50' : 'border-gray-200'}`}>
-                <div className="flex justify-between items-center mb-1">
-                  <h3 className="font-bold text-yellow-600">Gold</h3>
-                  <span className="text-xs font-semibold bg-black/5 px-2 py-0.5 rounded-full">200 Orders</span>
-                </div>
-                <p className="text-sm text-stripe-muted">Achieved after completing 200 valid orders. Platform fee reduced to just <strong>3%</strong>.</p>
-              </div>
-            </div>
+              );
+            })}
           </div>
         </div>
       </div>

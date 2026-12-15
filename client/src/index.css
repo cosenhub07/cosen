@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Merriweather:ital,wght@0,400;0,700;0,900;1,400;1,700&family=Play+Write+MX+Guides&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Roboto:wght@400;500;700&family=Rubik:wght@700;800;900&family=Syne:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&family=Merriweather:ital,wght@0,400;0,700;0,900;1,400;1,700&family=Play+Write+MX+Guides&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Roboto:wght@400;500;700&family=Rubik:wght@700;800;900&family=Syne:wght@400;500;600;700;800&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -285,8 +285,10 @@
 .hero-v2 {
   width: 100%;
   height: 100svh;
-  height: 100vh;       /* non-svh fallback */
-  min-height: 100vh;   /* safety net */
+  height: 100vh;
+  /* non-svh fallback */
+  min-height: 100vh;
+  /* safety net */
   position: relative;
   overflow: hidden;
   isolation: isolate;
@@ -300,6 +302,7 @@
     transform: translateY(28px) skewY(2deg);
     filter: blur(6px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0) skewY(0deg);
@@ -309,27 +312,51 @@
 
 /* 2. Gradient shimmer on highlighted text */
 @keyframes hero-shimmer {
-  0%   { background-position: -200% center; }
-  100% { background-position: 200% center; }
+  0% {
+    background-position: -200% center;
+  }
+
+  100% {
+    background-position: 200% center;
+  }
 }
 
 /* 3. Glow pulse */
 @keyframes hero-glow {
-  0%, 100% { text-shadow: 0 0 0 rgba(99,91,255,0); }
-  50%       { text-shadow: 0 0 40px rgba(99,91,255,0.35), 0 0 80px rgba(0,212,170,0.12); }
+
+  0%,
+  100% {
+    text-shadow: 0 0 0 rgba(99, 91, 255, 0);
+  }
+
+  50% {
+    text-shadow: 0 0 40px rgba(99, 91, 255, 0.35), 0 0 80px rgba(0, 212, 170, 0.12);
+  }
 }
 
 /* Status pulse dot: technical, verified look */
 @keyframes status-pulse {
-  0% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.4); opacity: 0.4; }
-  100% { transform: scale(1); opacity: 1; }
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  50% {
+    transform: scale(1.4);
+    opacity: 0.4;
+  }
+
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
 }
 
 .status-dot {
   width: 6px;
   height: 6px;
-  background: #34D399; /* Emerald green */
+  background: #34D399;
+  /* Emerald green */
   border-radius: 50%;
   animation: status-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   box-shadow: 0 0 8px rgba(52, 211, 153, 0.5);
@@ -344,7 +371,7 @@
   backdrop-filter: blur(12px) !important;
   border-radius: 100px;
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  box-shadow: 
+  box-shadow:
     0 4px 20px rgba(0, 0, 0, 0.3),
     inset 0 0 12px rgba(99, 91, 255, 0.1);
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -366,7 +393,9 @@
 }
 
 /* Headline wrapper */
-.hero-headline { overflow: visible; }
+.hero-headline {
+  overflow: visible;
+}
 
 /* Animated word span */
 .hero-word {
@@ -374,9 +403,18 @@
   opacity: 0;
   animation: hero-word-in 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
-.hero-word:nth-child(1) { animation-delay: 0.05s; }
-.hero-word:nth-child(2) { animation-delay: 0.18s; }
-.hero-word:nth-child(3) { animation-delay: 0.30s; }
+
+.hero-word:nth-child(1) {
+  animation-delay: 0.05s;
+}
+
+.hero-word:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.hero-word:nth-child(3) {
+  animation-delay: 0.30s;
+}
 
 /* Inline gradient highlight */
 .hero-highlight {
@@ -389,15 +427,17 @@
   position: relative;
   animation:
     hero-shimmer 4s linear 0.7s infinite,
-    hero-glow    3s ease-in-out 0.7s infinite;
+    hero-glow 3s ease-in-out 0.7s infinite;
 }
 
 /* Animated underline beneath the highlight */
 .hero-highlight::after {
   content: '';
   position: absolute;
-  left: 0; bottom: -3px;
-  height: 3px; width: 100%;
+  left: 0;
+  bottom: -3px;
+  height: 3px;
+  width: 100%;
   border-radius: 2px;
   background: linear-gradient(90deg, #635BFF, #00D4AA, #635BFF);
   background-size: 200% 100%;
@@ -773,7 +813,7 @@
 
 /* Light variant — white logo for transparent navbar over hero video */
 .brand-logo-light .brand-logo-name {
-  background: linear-gradient(90deg, #fff 0%, rgba(255,255,255,0.85) 50%, #fff 100%);
+  background: linear-gradient(90deg, #fff 0%, rgba(255, 255, 255, 0.85) 50%, #fff 100%);
   background-size: 200% auto;
   -webkit-background-clip: text;
   background-clip: text;
@@ -782,21 +822,46 @@
 }
 
 .brand-logo-light .brand-logo-img {
-  filter: brightness(0) invert(1) drop-shadow(0 2px 8px rgba(255,255,255,0.3));
+  filter: brightness(0) invert(1) drop-shadow(0 2px 8px rgba(255, 255, 255, 0.3));
 }
 
 .brand-logo-light:hover .brand-logo-name {
   letter-spacing: 0.5px;
   animation-duration: 1.5s;
 }
+
 @keyframes skeletonShimmer {
-  0% { background-position: -400px 0; }
-  100% { background-position: 400px 0; }
+  0% {
+    background-position: -400px 0;
+  }
+
+  100% {
+    background-position: 400px 0;
+  }
 }
+
 .skeleton-pulse {
   background: linear-gradient(90deg, #e8ecf1 25%, #f3f6f9 37%, #e8ecf1 63%);
   background-size: 800px 100%;
   animation: skeletonShimmer 1.6s ease-in-out infinite;
   border-radius: 8px;
 }
+/* Landing root scoping (overrides global Syne heading rule cleanly) */
+.landing-root h1,
+.landing-root h2,
+.landing-root h3,
+.landing-root h4 {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: inherit;
+}
 
+.landing-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-root * {
+    scroll-behavior: auto !important;
+  }
+}

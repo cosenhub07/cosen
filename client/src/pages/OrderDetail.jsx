@@ -1,38 +1,111 @@
-import { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { io } from 'socket.io-client';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import {
-  Send, Loader, Clock, CheckCircle, AlertTriangle,
-  Shield, Check, Info, MessageCircle, Star, Trophy, Heart, Eye, EyeOff, Timer, ChevronRight
+  Send,
+  Loader,
+  Clock,
+  CheckCircle,
+  AlertTriangle,
+  Shield,
+  Check,
+  MessageCircle,
+  Star,
+  Trophy,
+  Heart,
+  Eye,
+  EyeOff,
+  Timer,
+  ChevronRight,
+  ArrowLeft,
+  Copy,
+  ExternalLink,
+  FileText,
+  PackageCheck,
+  Smartphone,
+  X,
 } from 'lucide-react';
 import useAuthStore from '../store/authStore';
 import useRazorpay from '../hooks/useRazorpay';
 import api from '../lib/api';
+import { ensureSharedSocket, subscribeOnlineUsers } from '../lib/socket';
+import ChatMessageContent, { DeliveryStatusIcon } from '../components/chat/ChatMessageContent';
 import LottieLoader from '../components/LottieLoader';
 import OrderLifecycle from '../components/OrderLifecycle';
 import PlaygroundLifecycle from '../components/PlaygroundLifecycle';
+import ErrorState from '../components/errors/ErrorState';
 
-const SOCKET_URL = import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:5000';
-
-// WhatsApp green brand colour
+const FONT_STACK = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+const MONO_STACK = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, monospace";
 const WA_GREEN = '#25D366';
+
+const RATING_LABELS = {
+  1: 'Poor',
+  2: 'Fair',
+  3: 'Good',
+  4: 'Very good',
+  5: 'Excellent!',
+};
+
+function formatDayLabel(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  const now = new Date();
+  const isSameDay = (a, b) =>
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
+
+  if (isSameDay(d, now)) return 'Today';
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (isSameDay(d, yesterday)) return 'Yesterday';
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined });
+}
+
+function WhatsAppIcon({ className = 'h-4 w-4', fill = 'currentColor' }) {
+  return (
+    <svg viewBox="0 0 24 24" fill={fill} className={className}>
+      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+    </svg>
+  );
+}
 
 export default function OrderDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const chatBottomRef = useRef(null);
-  const socketRef    = useRef(null);
-  const inputRef     = useRef(null);
+  const socketRef = useRef(null);
+  const inputRef = useRef(null);
+  const toastTimerRef = useRef(null);
 
-  const [order,      setOrder]      = useState(null);
-  const [messages,   setMessages]   = useState([]);
+  const [order, setOrder] = useState(null);
+  const [messages, setMessages] = useState([]);
   const [newMessage, setNewMessage] = useState('');
-  const [loading,    setLoading]    = useState(true);
-  const [sending,    setSending]    = useState(false);
-  const [error,      setError]      = useState('');
-  const [connected,  setConnected]  = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const [errorStatus, setErrorStatus] = useState(null);
+  const [connected, setConnected] = useState(false);
   const [isOtherPartyOnline, setIsOtherPartyOnline] = useState(false);
+
+  // Mobile Tab State ('chat' | 'details')
+  const [mobileTab, setMobileTab] = useState('chat');
+
+  // Clipboard & Toast Feedback
+  const [copiedOrderId, setCopiedOrderId] = useState(false);
+  const [copiedUpi, setCopiedUpi] = useState(false);
+  const [toast, setToast] = useState(null); // { type: 'success' | 'error' | 'info', text }
+
+  const showToast = useCallback((text, type = 'info') => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ text, type });
+    toastTimerRef.current = setTimeout(() => setToast(null), 4500);
+  }, []);
+
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+  }, []);
 
   // Review Modal State
   const [showReviewModal, setShowReviewModal] = useState(false);
@@ -46,39 +119,47 @@ export default function OrderDetail() {
   const [priceSuccessMsg, setPriceSuccessMsg] = useState('');
   const [payLoading, setPayLoading] = useState(false);
   const [manualPayLoading, setManualPayLoading] = useState(false);
+  const [sellerPayLoading, setSellerPayLoading] = useState(false);
   const openCheckout = useRazorpay();
 
-  // SendiYou reveal state
-  const [revealLoading, setRevealLoading] = useState(false);
+  // Playground Voting State
+  const [votingOutcome, setVotingOutcome] = useState(false);
+  const [voteConflictError, setVoteConflictError] = useState('');
 
-  // SendiYou expiry countdown
+  // SendiYou Reveal & Countdown State
+  const [revealLoading, setRevealLoading] = useState(false);
+  const [myAlias, setMyAlias] = useState(null);
   const [timeLeft, setTimeLeft] = useState('');
 
   /* ── Fetch order + messages ─────────────────────────── */
-  useEffect(() => {
-    if (!user) return;
-
-    const init = async () => {
-      setLoading(true);
-      try {
-        const [orderRes, msgRes] = await Promise.all([
-          api.get(`/orders/${id}`),
-          api.get(`/messages/order/${id}`),
-        ]);
-        setOrder(orderRes.data.order);
-        setMessages(msgRes.data.messages || []);
-      } catch {
-        setError('Failed to load order details.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    init();
+  const loadOrder = useCallback(async () => {
+    if (!user || !id) return;
+    setLoading(true);
+    setError('');
+    setErrorStatus(null);
+    try {
+      const [orderRes, msgRes] = await Promise.all([
+        api.get(`/orders/${id}`),
+        api.get(`/messages/order/${id}`),
+      ]);
+      setOrder(orderRes.data.order);
+      setMessages(msgRes.data.messages || []);
+      setMyAlias(msgRes.data.myAlias || null);
+    } catch (err) {
+      setErrorStatus(err.response?.status || null);
+      setError(err.response?.data?.message || 'Failed to load order details.');
+    } finally {
+      setLoading(false);
+    }
   }, [id, user]);
 
-  /* ── Socket.io ──────────────────────────────────────── */
   useEffect(() => {
-    if (!user || !order) return;
+    loadOrder();
+  }, [loadOrder]);
+
+  /* ── Shared Singleton Socket.io ─────────────────────── */
+  useEffect(() => {
+    if (!user || !order) return undefined;
 
     const currentUserId = user?._id || user?.id;
     const buyerId = order.buyer?._id || order.buyer?.id;
@@ -87,54 +168,99 @@ export default function OrderDetail() {
     const isBuyerSide = buyerId === currentUserId || isGroupMember;
     const otherPartyId = isBuyerSide ? sellerId : buyerId;
 
-    const token = localStorage.getItem('cosen_token');
-    const socket = io(SOCKET_URL, {
-      auth: { token },
-      transports: ['websocket', 'polling'],
-    });
-    socketRef.current = socket;
-
-    socket.on('connect', () => {
-      console.log('⚡ Socket connected successfully');
-      if (currentUserId) socket.emit('register_user', currentUserId);
-      socket.emit('get_online_users');
-      socket.emit('join_order', id);
+    const unsubPresence = subscribeOnlineUsers((onlineSet) => {
+      if (otherPartyId) {
+        setIsOtherPartyOnline(onlineSet.has(String(otherPartyId)));
+      }
     });
 
-    socket.on('connect_error', (err) => {
-      console.warn('⚠️ Socket connection error, falling back to polling/REST:', err.message);
-    });
+    let cancelled = false;
+    let sock = null;
 
-    socket.on('online_users_list', (users) => {
-      if (otherPartyId && users.map(String).includes(String(otherPartyId))) setIsOtherPartyOnline(true);
-    });
+    const onReceiveMessage = (msg) => {
+      if (msg.orderId && msg.orderId !== id) return;
+      const isSelfByAlias = Boolean(myAlias && msg.senderAlias === myAlias);
+      const isSelfById = (msg.sender?._id || msg.senderId) === currentUserId;
+      if (isSelfByAlias || isSelfById) return;
 
-    socket.on('user_online', (userId) => {
-      if (otherPartyId && String(userId) === String(otherPartyId)) setIsOtherPartyOnline(true);
-    });
-
-    socket.on('user_offline', (userId) => {
-      if (otherPartyId && String(userId) === String(otherPartyId)) setIsOtherPartyOnline(false);
-    });
-
-    // Server saves to DB and broadcasts the full message object back to everyone
-    socket.on('receive_message', (msg) => {
-      setMessages(prev => {
-        // Avoid duplicates (same id already in list)
-        if (prev.some(m => m._id === msg._id)) return prev;
+      setMessages((prev) => {
+        if (prev.some((m) => m._id === msg._id)) return prev;
         return [...prev, msg];
       });
+      if (sock) sock.emit('mark_order_seen', { orderId: id });
+    };
+
+    const onOrderSeen = ({ orderId }) => {
+      if (orderId === id) {
+        setMessages((prev) => prev.map((m) => ({ ...m, read: true })));
+      }
+    };
+
+    const onRevealSync = async ({ orderId }) => {
+      if (orderId !== id) return;
+      try {
+        const [orderRes, msgRes] = await Promise.all([
+          api.get(`/orders/${id}`),
+          api.get(`/messages/order/${id}`),
+        ]);
+        if (!cancelled) {
+          setOrder(orderRes.data.order);
+          setMessages(msgRes.data.messages || []);
+          setMyAlias(msgRes.data.myAlias || null);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+
+    ensureSharedSocket(currentUserId).then((s) => {
+      if (!s || cancelled) return;
+      sock = s;
+      socketRef.current = s;
+      setConnected(s.connected);
+      s.emit('join_order', id);
+      s.on('receive_message', onReceiveMessage);
+      s.on('order_seen', onOrderSeen);
+      s.on('sendiyou_reveal_updated', onRevealSync);
     });
 
-    return () => socket.disconnect();
-  }, [id, user, order]);
+    return () => {
+      cancelled = true;
+      unsubPresence();
+      if (sock) {
+        sock.emit('leave_order', id);
+        sock.off('receive_message', onReceiveMessage);
+        sock.off('order_seen', onOrderSeen);
+        sock.off('sendiyou_reveal_updated', onRevealSync);
+      }
+    };
+  }, [id, user, order?._id, myAlias]);
 
-  /* ── Auto-scroll ────────────────────────────────────── */
+  /* ── Auto-scroll chat ───────────────────────────────── */
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  /* ── Send message (via REST API — server broadcasts via socket) ── */
+  /* ── SendiYou expiry countdown ──────────────────────── */
+  useEffect(() => {
+    if (!order?.service?.expiresAt) return undefined;
+    const tick = () => {
+      const diff = new Date(order.service.expiresAt) - Date.now();
+      if (diff <= 0) {
+        setTimeLeft('Expired');
+        return;
+      }
+      const d = Math.floor(diff / 86400000);
+      const h = Math.floor((diff % 86400000) / 3600000);
+      const m = Math.floor((diff % 3600000) / 60000);
+      setTimeLeft(`${d}d ${h}h ${m}m`);
+    };
+    tick();
+    const interval = setInterval(tick, 60000);
+    return () => clearInterval(interval);
+  }, [order?.service?.expiresAt]);
+
+  /* ── Send message ───────────────────────────────────── */
   const handleSend = async (e) => {
     e.preventDefault();
     const content = newMessage.trim();
@@ -147,13 +273,13 @@ export default function OrderDetail() {
     try {
       const { data } = await api.post(`/messages/order/${id}`, { content });
       if (data.success && data.message) {
-        setMessages(prev => {
-          if (prev.some(m => m._id === data.message._id)) return prev;
+        setMessages((prev) => {
+          if (prev.some((m) => m._id === data.message._id)) return prev;
           return [...prev, data.message];
         });
       }
-    } catch (err) {
-      console.error('Failed to send order message:', err);
+    } catch {
+      showToast('Failed to send message. Please check your connection.', 'error');
     } finally {
       setSending(false);
     }
@@ -164,13 +290,23 @@ export default function OrderDetail() {
     try {
       const { data } = await api.put(`/orders/${id}/${action}`, payload);
       if (data.success) {
-        setOrder(prev => ({ ...prev, status: data.order.status }));
-        if (action === 'complete') {
+        setOrder((prev) => ({
+          ...prev,
+          status: data.order.status,
+          deliveryNote: data.order.deliveryNote ?? prev.deliveryNote,
+          disputeReason: data.order.disputeReason ?? prev.disputeReason,
+        }));
+        if (action === 'deliver') {
+          showToast('Order marked as delivered! Waiting for buyer approval.', 'success');
+        } else if (action === 'complete') {
+          showToast('Order completed and escrow released!', 'success');
           setShowReviewModal(true);
+        } else if (action === 'dispute') {
+          showToast('Dispute submitted. Cosen moderators will review this order.', 'info');
         }
       }
-    } catch {
-      alert(`Failed to ${action} order.`);
+    } catch (err) {
+      showToast(err.response?.data?.message || `Failed to ${action} order.`, 'error');
     }
   };
 
@@ -182,14 +318,15 @@ export default function OrderDetail() {
       const { data } = await api.post('/reviews', {
         orderId: id,
         rating: reviewRating,
-        comment: reviewComment
+        comment: reviewComment,
       });
       if (data.success) {
-        setOrder(prev => ({ ...prev, isReviewed: true, review: data.review }));
+        setOrder((prev) => ({ ...prev, isReviewed: true, review: data.review }));
         setShowReviewModal(false);
+        showToast('Thank you! Your review has been published.', 'success');
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to submit review');
+      showToast(err.response?.data?.message || 'Failed to submit review.', 'error');
     } finally {
       setSubmittingReview(false);
     }
@@ -198,7 +335,7 @@ export default function OrderDetail() {
   /* ── Negotiation: Set Final Price (Seller) ──────────── */
   const handleSetPrice = async () => {
     if (!negotiationPrice || Number(negotiationPrice) < 50) {
-      alert('Price must be at least ₹50');
+      showToast('Price must be at least ₹50.', 'error');
       return;
     }
     setUpdatingPrice(true);
@@ -207,27 +344,27 @@ export default function OrderDetail() {
       if (data.success) {
         setOrder(data.order);
         setNegotiationPrice('');
-        setPriceSuccessMsg('Price locked successfully!');
+        setPriceSuccessMsg('Price locked! Waiting for buyer payment.');
         setTimeout(() => setPriceSuccessMsg(''), 4000);
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to update price');
+      showToast(err.response?.data?.message || 'Failed to update price.', 'error');
     } finally {
       setUpdatingPrice(false);
     }
   };
 
-  /* ── Pay Pending Order (Buyer) ──────────────────────── */
+  /* ── Pay Pending Order (Buyer via Razorpay) ─────────── */
   const handlePayPendingOrder = async () => {
     setPayLoading(true);
     try {
       const { data } = await api.post('/payments/create-order-for-pending', { orderId: id });
       if (!data.success) {
-        alert(data.message || 'Could not initiate payment.');
+        showToast(data.message || 'Could not initiate payment.', 'error');
         setPayLoading(false);
         return;
       }
-      
+
       setPayLoading(false);
       openCheckout({
         options: {
@@ -238,7 +375,7 @@ export default function OrderDetail() {
           name: 'Cosen Marketplace',
           description: `Payment for Order #${String(id).slice(-8)}`,
           prefill: { name: user.name, email: user.email },
-          notes: { orderId: id }
+          notes: { orderId: id },
         },
         onSuccess: async (response) => {
           setPayLoading(true);
@@ -247,7 +384,7 @@ export default function OrderDetail() {
               razorpay_order_id: response.razorpay_order_id,
               razorpay_payment_id: response.razorpay_payment_id,
               razorpay_signature: response.razorpay_signature,
-              orderId: id
+              orderId: id,
             });
             if (verifyRes.data.success) {
               navigate('/payment-success', {
@@ -255,29 +392,28 @@ export default function OrderDetail() {
               });
             }
           } catch {
-            alert('Verification failed. Contact support.');
+            showToast('Payment verification failed. Please contact support.', 'error');
           } finally {
             setPayLoading(false);
           }
         },
         onDismiss: () => {
           setPayLoading(false);
-        }
+        },
       });
     } catch (err) {
       setPayLoading(false);
-      alert(err.response?.data?.message || 'Payment initiation failed.');
+      showToast(err.response?.data?.message || 'Payment initiation failed.', 'error');
     }
   };
 
   /* ── Seller Entry Fee Escrow Payment (Playground) ──── */
-  const [sellerPayLoading, setSellerPayLoading] = useState(false);
   const handleSellerPayEscrow = async () => {
     setSellerPayLoading(true);
     try {
       const { data } = await api.post('/payments/create-order-seller', { orderId: id });
       if (!data.success) {
-        alert(data.message || 'Could not initiate host payment.');
+        showToast(data.message || 'Could not initiate host payment.', 'error');
         setSellerPayLoading(false);
         return;
       }
@@ -292,7 +428,7 @@ export default function OrderDetail() {
           name: 'Cosen Playground Escrow',
           description: `Entry Fee Escrow Match #${String(id).slice(-8)}`,
           prefill: { name: user.name, email: user.email },
-          notes: { orderId: id }
+          notes: { orderId: id },
         },
         onSuccess: async (response) => {
           setSellerPayLoading(true);
@@ -301,32 +437,30 @@ export default function OrderDetail() {
               razorpay_order_id: response.razorpay_order_id,
               razorpay_payment_id: response.razorpay_payment_id,
               razorpay_signature: response.razorpay_signature,
-              orderId: id
+              orderId: id,
             });
             if (verifyRes.data.success) {
               const orderRes = await api.get(`/orders/${id}`);
               setOrder(orderRes.data.order);
-              alert('Entry fee payment verified successfully! Match is now Active! 🏆');
+              showToast('Entry fee verified! Match is now live!', 'success');
             }
           } catch {
-            alert('Host payment verification failed. Please contact support.');
+            showToast('Host payment verification failed. Please contact support.', 'error');
           } finally {
             setSellerPayLoading(false);
           }
         },
         onDismiss: () => {
           setSellerPayLoading(false);
-        }
+        },
       });
     } catch (err) {
       setSellerPayLoading(false);
-      alert(err.response?.data?.message || 'Host payment initiation failed.');
+      showToast(err.response?.data?.message || 'Host payment initiation failed.', 'error');
     }
   };
 
-  /* ── Match Outcome & Verdict Submission (Playground) ── */
-  const [votingOutcome, setVotingOutcome] = useState(false);
-  const [voteConflictError, setVoteConflictError] = useState('');
+  /* ── Match Outcome Voting (Playground) ─────────────── */
   const voteMatchResult = async (choice) => {
     setVotingOutcome(true);
     setVoteConflictError('');
@@ -335,253 +469,792 @@ export default function OrderDetail() {
       if (data.success) {
         setOrder(data.order);
         if (data.conflict) {
-          setVoteConflictError('⚠️ Please select the right option — do not select the same option as your opponent!');
-        } else {
-          setVoteConflictError('');
+          setVoteConflictError('Both players selected the same outcome — votes were reset. Please select accurately.');
         }
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to submit match result.');
+      showToast(err.response?.data?.message || 'Failed to submit match result.', 'error');
     } finally {
       setVotingOutcome(false);
     }
   };
 
-  /* ── SendiYou Reveal Toggle ────────────────────────────── */
+  /* ── SendiYou Reveal Toggle ────────────────────────── */
   const handleRevealToggle = async () => {
     setRevealLoading(true);
     try {
       const { data } = await api.put(`/sendiyou/order/${id}/reveal`);
-      if (data.success) setOrder(data.order);
+      if (data.success) {
+        setOrder(data.order);
+        showToast('Profile visibility updated!', 'success');
+      }
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to toggle profile reveal.');
+      showToast(err.response?.data?.message || 'Failed to toggle profile reveal.', 'error');
     } finally {
       setRevealLoading(false);
     }
   };
 
-  /* ── SendiYou expiry countdown ─────────────────────────── */
-  useEffect(() => {
-    if (!order?.service?.expiresAt) return;
-    const tick = () => {
-      const diff = new Date(order.service.expiresAt) - Date.now();
-      if (diff <= 0) { setTimeLeft('Expired'); return; }
-      const d = Math.floor(diff / 86400000);
-      const h = Math.floor((diff % 86400000) / 3600000);
-      const m = Math.floor((diff % 3600000) / 60000);
-      setTimeLeft(`${d}d ${h}h ${m}m`);
-    };
-    tick();
-    const interval = setInterval(tick, 60000);
-    return () => clearInterval(interval);
-  }, [order?.service?.expiresAt]);
+  /* ── Loading / Error States ────────────────────────── */
+  if (loading) {
+    return (
+      <div style={{ minHeight: '100vh', backgroundColor: '#FAFAFA', display: 'flex', alignItems: 'center', justifyContent: 'center', paddingTop: '64px' }}>
+        <LottieLoader size={110} text="Loading order workspace..." />
+      </div>
+    );
+  }
 
-  /* ── WhatsApp link builder ──────────────────────────── */
-  /* Only the SELLER's phone needs to be verified. Buyer's is optional. */
-  const buildWhatsApp = () => {
-    if (!order) return null;
+  if (error || !order) {
+    if (errorStatus === 403) {
+      return (
+        <ErrorState
+          variant="403"
+          badge="403 · Private order room"
+          title="This order room is private."
+          description="Only the buyer, seller, or verified Cosen administrators involved in this order can view it."
+          primaryAction={{ label: 'Go to Dashboard', to: '/dashboard' }}
+        />
+      );
+    }
+    if (errorStatus === 404 || errorStatus === 400) {
+      return (
+        <ErrorState
+          variant="not-found-resource"
+          badge="404 · Order not found"
+          title="Order not found."
+          description={error || "We couldn't find an order matching this link."}
+          primaryAction={{ label: 'View My Orders', to: '/dashboard' }}
+        />
+      );
+    }
+    return (
+      <ErrorState
+        variant="network"
+        title="Couldn't load order details."
+        description={error || 'Please check your campus Wi-Fi connection and try again.'}
+        onRetry={loadOrder}
+        secondaryAction={{ label: 'Go to Dashboard', to: '/dashboard' }}
+      />
+    );
+  }
 
-    // We want to WhatsApp the OTHER party, not ourselves
-    const targetPhone = otherParty?.phone;
-
-    // Button works if the other party provided a phone number
-    if (!targetPhone) return null;
-
-    const serviceTitle = order.service?.title || 'Service';
-    const text = encodeURIComponent(`Hi! I'm messaging regarding "${serviceTitle}" on Cosen 👋`);
-    const phone = targetPhone.replace(/\D/g, '');
-    return `https://wa.me/${phone}?text=${text}`;
-  };
-
-  /* ── Loading / error states ─────────────────────────── */
-  if (loading) return (
-    <div className="min-h-screen bg-stripe-bg flex items-center justify-center pt-20">
-      <LottieLoader size={120} text="Loading order details..." />
-    </div>
-  );
-  if (error || !order) return (
-    <div className="min-h-screen bg-stripe-bg flex items-center justify-center pt-20 text-stripe-slate">
-      {error || 'Order not found'}
-    </div>
-  );
-
-  // Group members (in buyerIds but not buyer_id) are treated as buyer-side
+  /* ── Derived Order Context ─────────────────────────── */
   const isGroupMember = (order.buyerIds || []).includes(user._id);
-  const isBuyer    = order.buyer?._id === user._id || isGroupMember;
+  const isBuyer = order.buyer?._id === user._id || isGroupMember;
   const otherParty = isBuyer ? order.seller : order.buyer;
-  const waLink     = buildWhatsApp();
-
   const isPlayground = order.service?.category === 'Playground';
   const isSendiYou = order.service?.category === 'SendiYou';
-  const myVote = isBuyer ? order.buyerResult : order.sellerResult;
-  const hasVoted = !!myVote;
-  const otherVote = isBuyer ? order.sellerResult : order.buyerResult;
-  const hasOtherVoted = !!otherVote;
 
-  // SendiYou reveal helpers — independent per-user reveal (no mutual consent required)
-  // revealedIds: array of user IDs who have clicked "Show my profile"
-  const revealedIds   = order.revealedIds || [];
-  const myRevealed    = revealedIds.includes(user._id);
-  // People whose profiles I can see = those who have revealed (excluding myself)
-  const revealedOthers = revealedIds.filter(rid => rid !== user._id);
+  const myVote = isBuyer ? order.buyerResult : order.sellerResult;
+  const hasVoted = Boolean(myVote);
+  const otherVote = isBuyer ? order.sellerResult : order.buyerResult;
+  const hasOtherVoted = Boolean(otherVote);
+
+  const revealedIds = order.revealedIds || [];
+  const myRevealed = revealedIds.includes(user._id);
+  const revealedOthers = revealedIds.filter((rid) => rid !== user._id);
   const sendiExpiresAt = order.service?.expiresAt;
   const isExpired = sendiExpiresAt && new Date(sendiExpiresAt) < new Date();
 
+  const isOtherRevealedInSendiYou = !isSendiYou || revealedIds.includes(otherParty?._id) || (isBuyer && order.sellerRevealed);
+  const canLinkPeerProfile = Boolean(otherParty?._id && isOtherRevealedInSendiYou);
 
-  // Status badge
-  const statusConfig = {
-    pending:             { bg: 'bg-slate-100', text: 'text-slate-600',  icon: Clock },
-    pending_negotiation: { bg: 'bg-amber-100', text: 'text-amber-700',  icon: AlertTriangle },
-    inProgress:          { bg: 'bg-amber-50',  text: 'text-amber-600',  icon: Loader },
-    delivered:           { bg: 'bg-blue-50',   text: 'text-blue-600',   icon: Check },
-    completed:           { bg: 'bg-green-50',  text: 'text-green-600',  icon: CheckCircle },
-    disputed:            { bg: 'bg-red-50',    text: 'text-red-600',    icon: AlertTriangle },
+  const buildWhatsApp = () => {
+    if (!order || isSendiYou) return null;
+    const targetPhone = otherParty?.phone;
+    if (!targetPhone) return null;
+    const serviceTitle = order.service?.title || 'Service';
+    const text = encodeURIComponent(`Hi! I'm messaging regarding "${serviceTitle}" on Cosen 👋`);
+    const phone = targetPhone.replace(/\D/g, '');
+    return phone ? `https://wa.me/${phone}?text=${text}` : null;
   };
-  const st  = statusConfig[order.status] || statusConfig.pending;
+  const waLink = buildWhatsApp();
+
+  const shortOrderId = String(order._id || id).slice(-8).toUpperCase();
+  const serviceId = order.service?._id || order.service?.id;
+
+  const statusStyles = {
+    pending: {
+      label: 'Pending',
+      fg: '#4B5563',
+      bg: '#F3F4F6',
+      border: '#E5E7EB',
+      icon: Clock,
+    },
+    pending_negotiation: {
+      label: 'Negotiating Price',
+      fg: '#B45309',
+      bg: '#FFFBEB',
+      border: '#FDE68A',
+      icon: Clock,
+    },
+    inProgress: {
+      label: 'In Progress',
+      fg: '#4F46E5',
+      bg: '#EEF2FF',
+      border: '#E0E7FF',
+      icon: Loader,
+    },
+    delivered: {
+      label: 'Delivered',
+      fg: '#0369A1',
+      bg: '#F0F9FF',
+      border: '#BAE6FD',
+      icon: PackageCheck,
+    },
+    completed: {
+      label: 'Completed',
+      fg: '#059669',
+      bg: '#ECFDF5',
+      border: '#A7F3D0',
+      icon: CheckCircle,
+    },
+    disputed: {
+      label: 'Disputed',
+      fg: '#DC2626',
+      bg: '#FEF2F2',
+      border: '#FECACA',
+      icon: AlertTriangle,
+    },
+  };
+  const st = statusStyles[order.status] || statusStyles.pending;
   const StIcon = st.icon;
 
-  return (
-    <div className="min-h-screen bg-stripe-bg pt-20 pb-10">
-      <div className="max-w-7xl mx-auto px-4 lg:px-8">
+  // Highlight dot on mobile "Order & Payment" tab if user has a pending action in the sidebar
+  const hasSidebarAction =
+    order.status === 'pending_negotiation' ||
+    (order.paymentMethod === 'manual' &&
+      ((isBuyer && order.manualPaymentStatus === 'awaiting_payment') ||
+        (!isBuyer && order.manualPaymentStatus === 'buyer_claimed_paid'))) ||
+    (isPlayground &&
+      ((!isBuyer && order.status === 'pending' && order.buyerPaid && !order.sellerPaid) ||
+        (order.status === 'inProgress' && !hasVoted)));
 
-        {/* Header */}
-        <div className="flex items-center justify-between bg-white stripe-card p-4 sm:p-6 mb-6 gap-4 flex-wrap">
-          <div>
-            <h1 className="font-display font-bold text-stripe-slate text-xl mb-1">
-              {order.service?.title || 'Custom Service'}
+  const handleCopyOrderId = () => {
+    navigator.clipboard?.writeText(shortOrderId);
+    setCopiedOrderId(true);
+    setTimeout(() => setCopiedOrderId(false), 2000);
+  };
+
+  const handleCopyUpi = () => {
+    if (!order.sellerUpiId) return;
+    navigator.clipboard?.writeText(order.sellerUpiId);
+    setCopiedUpi(true);
+    setTimeout(() => setCopiedUpi(false), 2000);
+  };
+
+  const peerInitials =
+    otherParty?.name
+      ?.split(' ')
+      .map((n) => n[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase() || '?';
+
+  const netAmount = isBuyer
+    ? order.price
+    : order.paymentMethod === 'manual' || order.status === 'pending_negotiation'
+    ? order.price
+    : order.sellerEarnings ?? order.price;
+
+  return (
+    <div
+      style={{
+        minHeight: '100vh',
+        backgroundColor: '#FAFAFA',
+        fontFamily: FONT_STACK,
+        paddingTop: '84px',
+        paddingBottom: '48px',
+      }}
+    >
+      {/* ── Non-Blocking Floating Toast ── */}
+      {toast && (
+        <div
+          role="status"
+          style={{
+            position: 'fixed',
+            top: '80px',
+            right: '20px',
+            zIndex: 9990,
+            maxWidth: '380px',
+            backgroundColor:
+              toast.type === 'error' ? '#FEF2F2' : toast.type === 'success' ? '#ECFDF5' : '#111827',
+            color:
+              toast.type === 'error' ? '#991B1B' : toast.type === 'success' ? '#065F46' : '#FFFFFF',
+            border:
+              toast.type === 'error'
+                ? '1px solid #FECACA'
+                : toast.type === 'success'
+                ? '1px solid #A7F3D0'
+                : '1px solid #1F2937',
+            borderRadius: '12px',
+            padding: '12px 14px',
+            fontSize: '13.5px',
+            fontWeight: 500,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            boxShadow: '0 12px 32px -8px rgba(0, 0, 0, 0.16)',
+          }}
+        >
+          {toast.type === 'error' ? (
+            <AlertTriangle style={{ width: 16, height: 16, color: '#DC2626', flexShrink: 0 }} />
+          ) : (
+            <CheckCircle
+              style={{
+                width: 16,
+                height: 16,
+                color: toast.type === 'success' ? '#059669' : '#34D399',
+                flexShrink: 0,
+              }}
+            />
+          )}
+          <span style={{ flex: 1, lineHeight: 1.4 }}>{toast.text}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', opacity: 0.7, padding: 2 }}
+          >
+            <X style={{ width: 14, height: 14 }} />
+          </button>
+        </div>
+      )}
+
+      <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '0 16px' }}>
+        {/* ── Top Breadcrumb Row ── */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: '14px',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <Link
+            to="/dashboard"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '13px',
+              fontWeight: 600,
+              color: '#4B5563',
+              textDecoration: 'none',
+            }}
+          >
+            <ArrowLeft style={{ width: 15, height: 15 }} />
+            Back to Dashboard
+          </Link>
+
+          {serviceId && (
+            <Link
+              to={`/services/${serviceId}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                fontSize: '12.5px',
+                fontWeight: 500,
+                color: '#6B7280',
+                textDecoration: 'none',
+              }}
+            >
+              View service listing <ExternalLink style={{ width: 13, height: 13 }} />
+            </Link>
+          )}
+        </div>
+
+        {/* ── Order Workspace Header Card ── */}
+        <div
+          style={{
+            backgroundColor: '#FFFFFF',
+            border: '1px solid #E5E7EB',
+            borderRadius: '16px',
+            padding: '20px 24px',
+            marginBottom: '18px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '16px',
+            flexWrap: 'wrap',
+            boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)',
+          }}
+        >
+          <div style={{ minWidth: 0, flex: '1 1 280px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+              {order.service?.category && (
+                <span
+                  style={{
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    padding: '2px 9px',
+                    borderRadius: '999px',
+                    backgroundColor: '#F3F4F6',
+                    color: '#374151',
+                  }}
+                >
+                  {order.service.category}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleCopyOrderId}
+                title="Copy Order ID"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '2px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid #E5E7EB',
+                  backgroundColor: '#FAFAFA',
+                  fontFamily: MONO_STACK,
+                  fontSize: '11.5px',
+                  color: '#4B5563',
+                  cursor: 'pointer',
+                }}
+              >
+                #{shortOrderId}
+                {copiedOrderId ? (
+                  <Check style={{ width: 11, height: 11, color: '#059669' }} />
+                ) : (
+                  <Copy style={{ width: 11, height: 11, opacity: 0.65 }} />
+                )}
+              </button>
+              {order.createdAt && (
+                <span style={{ fontSize: '12.5px', color: '#9CA3AF' }}>
+                  · Placed {new Date(order.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                </span>
+              )}
+            </div>
+
+            <h1
+              style={{
+                fontFamily: FONT_STACK,
+                fontSize: 'clamp(1.15rem, 2vw, 1.4rem)',
+                fontWeight: 700,
+                letterSpacing: '-0.025em',
+                color: '#111827',
+                margin: 0,
+                lineHeight: 1.25,
+              }}
+            >
+              {order.service?.title || 'Custom Campus Service'}
             </h1>
-            <p className="text-sm text-stripe-muted">
-              Order #{String(order._id).slice(-8).toUpperCase()}
-              <span className="hidden sm:inline"> · {new Date(order.createdAt).toLocaleDateString()}</span>
-            </p>
           </div>
-          <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold ${st.bg} ${st.text}`}>
-            <StIcon className="h-3.5 w-3.5" />
-            {order.status === 'pending_negotiation' ? 'Pending Negotiation' : order.status.charAt(0).toUpperCase() + order.status.slice(1)}
+
+          {/* Right Status + Amount Cluster */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <div style={{ textAlign: 'right', marginRight: '4px' }}>
+              <div style={{ fontSize: '11px', fontWeight: 500, color: '#6B7280' }}>
+                {isBuyer ? 'Order total' : 'Order value'}
+              </div>
+              <div style={{ fontSize: '18px', fontWeight: 700, color: '#111827', letterSpacing: '-0.02em' }}>
+                ₹{order.price?.toLocaleString('en-IN')}
+              </div>
+            </div>
+
+            <div
+              className="order-status-badge"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 13px',
+                borderRadius: '999px',
+                backgroundColor: st.bg,
+                border: `1px solid ${st.border}`,
+                color: st.fg,
+                fontSize: '12.5px',
+                fontWeight: 600,
+              }}
+            >
+              <StIcon style={{ width: 14, height: 14 }} className={order.status === 'inProgress' ? 'animate-spin' : ''} />
+              {st.label}
+            </div>
           </div>
         </div>
 
+        {/* ── Lifecycle Stepper ── */}
         {!isSendiYou && !isPlayground && (
-          <OrderLifecycle 
-            order={order} 
-            isBuyer={isBuyer} 
-            onUpdateStatus={updateStatus} 
-            onReview={() => setShowReviewModal(true)} 
+          <OrderLifecycle
+            order={order}
+            isBuyer={isBuyer}
+            onUpdateStatus={updateStatus}
+            onReview={() => setShowReviewModal(true)}
           />
         )}
-        {isPlayground && (
-          <PlaygroundLifecycle 
-            order={order} 
-            isBuyer={isBuyer} 
-          />
-        )}
+        {isPlayground && <PlaygroundLifecycle order={order} isBuyer={isBuyer} />}
 
-        <div className="flex flex-col lg:flex-row gap-6 items-start">
+        {/* ── Mobile Section Switcher (< 1024px) ── */}
+        <div className="flex lg:hidden mb-4 p-1 rounded-xl bg-white border border-gray-200">
+          <button
+            type="button"
+            onClick={() => setMobileTab('chat')}
+            style={{
+              fontFamily: FONT_STACK,
+              flex: 1,
+              height: '38px',
+              borderRadius: '9px',
+              border: 'none',
+              backgroundColor: mobileTab === 'chat' ? '#111827' : 'transparent',
+              color: mobileTab === 'chat' ? '#FFFFFF' : '#4B5563',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            }}
+          >
+            <MessageCircle style={{ width: 15, height: 15 }} />
+            Order Chat ({messages.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('details')}
+            style={{
+              fontFamily: FONT_STACK,
+              flex: 1,
+              height: '38px',
+              borderRadius: '9px',
+              border: 'none',
+              backgroundColor: mobileTab === 'details' ? '#111827' : 'transparent',
+              color: mobileTab === 'details' ? '#FFFFFF' : '#4B5563',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            }}
+          >
+            <FileText style={{ width: 15, height: 15 }} />
+            Summary &amp; Payment
+            {hasSidebarAction && (
+              <span style={{ width: 7, height: 7, borderRadius: '50%', backgroundColor: '#F59E0B' }} />
+            )}
+          </button>
+        </div>
 
-          {/* ── LEFT: Chat ────────────────────────────────────────── */}
-          <div className="flex-1 flex flex-col stripe-card bg-white overflow-hidden w-full" style={{ height: 'calc(100vh - 220px)', minHeight: '500px', maxHeight: '850px' }}>
-
-            {/* Chat header */}
-            <div className="p-4 border-b border-stripe-border bg-slate-50 flex items-center justify-between gap-3 flex-wrap shrink-0">
-              <div className="flex items-center gap-3 flex-wrap">
-                <div className="relative">
-                  <div className="w-10 h-10 rounded-full bg-stripe-purple text-white flex items-center justify-center font-bold text-sm">
-                    {otherParty.name?.split(' ').map(n => n[0]).join('').slice(0,2) || '?'}
-                  </div>
+        {/* ── Main Split-Pane Workspace ── */}
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-5 items-start">
+          {/* ══════════════════════════════════════════════════
+              LEFT COLUMN: Real-Time Order Chat Room
+             ══════════════════════════════════════════════════ */}
+          <div
+            className={`${mobileTab === 'details' ? 'hidden lg:flex' : 'flex'} flex-col w-full`}
+            style={{
+              backgroundColor: '#FFFFFF',
+              border: '1px solid #E5E7EB',
+              borderRadius: '16px',
+              overflow: 'hidden',
+              height: 'clamp(500px, calc(100vh - 250px), 740px)',
+              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)',
+            }}
+          >
+            {/* Chat Header */}
+            <div
+              style={{
+                padding: '14px 20px',
+                borderBottom: '1px solid #E5E7EB',
+                backgroundColor: '#FFFFFF',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                flexWrap: 'wrap',
+                flexShrink: 0,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', minWidth: 0 }}>
+                {/* Peer Avatar + Presence Dot */}
+                <div style={{ position: 'relative', flexShrink: 0 }}>
+                  {isOtherRevealedInSendiYou && otherParty?.avatar?.url ? (
+                    <img
+                      src={otherParty.avatar.url}
+                      alt={otherParty.name}
+                      style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: '50%',
+                        objectFit: 'cover',
+                        border: '1px solid #E5E7EB',
+                        display: 'block',
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: '50%',
+                        backgroundColor: isSendiYou ? '#EC4899' : '#111827',
+                        color: '#FFFFFF',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '13.5px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {peerInitials}
+                    </div>
+                  )}
                   <span
-                    className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white"
-                    style={{ background: isOtherPartyOnline ? '#22c55e' : '#94a3b8' }}
                     title={isOtherPartyOnline ? 'Online' : 'Offline'}
+                    style={{
+                      position: 'absolute',
+                      bottom: 0,
+                      right: 0,
+                      width: 11,
+                      height: 11,
+                      borderRadius: '50%',
+                      border: '2px solid #FFFFFF',
+                      backgroundColor: isOtherPartyOnline ? '#10B981' : '#9CA3AF',
+                    }}
                   />
                 </div>
-                <div>
-                  <div className="font-semibold text-stripe-slate text-sm">{otherParty.name}</div>
-                  <div className="text-xs text-stripe-muted">{isBuyer ? 'Seller' : 'Buyer'}</div>
+
+                {/* Name + Role / Status */}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    {canLinkPeerProfile ? (
+                      <Link
+                        to={`/profile/${otherParty._id}`}
+                        style={{
+                          fontSize: '14.5px',
+                          fontWeight: 600,
+                          color: '#111827',
+                          textDecoration: 'none',
+                        }}
+                      >
+                        {otherParty.name}
+                      </Link>
+                    ) : (
+                      <span style={{ fontSize: '14.5px', fontWeight: 600, color: '#111827' }}>
+                        {otherParty?.name || 'Campus Peer'}
+                      </span>
+                    )}
+
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        padding: '1px 7px',
+                        borderRadius: '999px',
+                        backgroundColor: '#F3F4F6',
+                        color: '#4B5563',
+                      }}
+                    >
+                      {isSendiYou ? 'Incognito room' : isBuyer ? 'Seller' : 'Buyer'}
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: '12px', color: '#6B7280', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '1px' }}>
+                    <span>{isOtherPartyOnline ? 'Online now' : 'Offline'}</span>
+                    {connected && (
+                      <>
+                        <span>·</span>
+                        <span style={{ color: '#059669', fontWeight: 500 }}>Live chat</span>
+                      </>
+                    )}
+                  </div>
                 </div>
 
-                {/* Group members badge when groupSize > 1 */}
+                {/* Group Members Pill (when groupSize > 1) */}
                 {order.service?.groupSize > 1 && order.buyerIds?.length > 0 && (
-                  <div className="flex items-center gap-1.5 ml-2">
-                    <span className="text-xs text-stripe-muted font-medium">
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      backgroundColor: '#FAFAFA',
+                      border: '1px solid #E5E7EB',
+                      fontSize: '12px',
+                      color: '#4B5563',
+                      fontWeight: 500,
+                    }}
+                  >
+                    <span>
                       👥 {order.buyerIds.length}/{order.service.groupSize} joined
                     </span>
-                    <div className="flex -space-x-1.5">
-                      {order.buyerIds.slice(0, 5).map((uid, i) => (
-                        <div
-                          key={uid}
-                          className="w-6 h-6 rounded-full bg-gradient-to-br from-pink-400 to-purple-500 border-2 border-white flex items-center justify-center text-[9px] text-white font-bold"
-                          title={`Member ${i + 1}`}
-                        >
-                          {i + 1}
-                        </div>
-                      ))}
-                      {order.buyerIds.length > 5 && (
-                        <div className="w-6 h-6 rounded-full bg-slate-200 border-2 border-white flex items-center justify-center text-[9px] text-slate-600 font-bold">
-                          +{order.buyerIds.length - 5}
-                        </div>
-                      )}
-                    </div>
                   </div>
                 )}
               </div>
 
-              {/* WhatsApp button */}
-              {waLink ? (
-                <a
-                  href={waLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white transition-all hover:-translate-y-0.5 hover:shadow-lg"
-                  style={{ background: WA_GREEN, boxShadow: `0 4px 14px ${WA_GREEN}55` }}
-                  title={`Chat with ${otherParty.name} on WhatsApp`}
-                >
-                  {/* WhatsApp SVG icon */}
-                  <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
-                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
-                  </svg>
-                  WhatsApp
-                </a>
-              ) : (
-                <div className="flex items-center gap-1.5 text-xs text-stripe-muted bg-slate-100 px-3 py-1.5 rounded-lg">
-                  <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5 opacity-40">
-                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
-                  </svg>
-                  {isBuyer ? "Seller" : "Buyer"} hasn't provided a phone number yet
-                </div>
+              {/* Direct WhatsApp Button */}
+              {!isSendiYou && (
+                waLink ? (
+                  <a
+                    href={waLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Chat with ${otherParty?.name || 'peer'} on WhatsApp`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '7px',
+                      height: '36px',
+                      padding: '0 14px',
+                      borderRadius: '10px',
+                      backgroundColor: '#ECFDF5',
+                      border: '1px solid #A7F3D0',
+                      color: '#047857',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      textDecoration: 'none',
+                    }}
+                  >
+                    <WhatsAppIcon className="h-4 w-4" fill={WA_GREEN} />
+                    WhatsApp
+                  </a>
+                ) : (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontSize: '12px',
+                      color: '#9CA3AF',
+                      backgroundColor: '#FAFAFA',
+                      border: '1px solid #F3F4F6',
+                      padding: '5px 10px',
+                      borderRadius: '8px',
+                    }}
+                  >
+                    <WhatsAppIcon className="h-3.5 w-3.5" fill="#9CA3AF" />
+                    No phone linked
+                  </span>
+                )
               )}
             </div>
 
-            {/* Messages */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 bg-slate-50/50">
+            {/* Messages Stream */}
+            <div
+              style={{
+                flex: 1,
+                overflowY: 'auto',
+                padding: '20px',
+                backgroundColor: '#FAFAFA',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px',
+              }}
+            >
               {messages.length === 0 && (
-                <div className="text-center py-10">
-                  <MessageCircle className="h-10 w-10 text-stripe-muted mx-auto mb-3 opacity-40" />
-                  <p className="text-stripe-muted text-sm">No messages yet. Say hello! 👋</p>
+                <div
+                  style={{
+                    margin: 'auto',
+                    textAlign: 'center',
+                    maxWidth: '300px',
+                    padding: '32px 16px',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 48,
+                      height: 48,
+                      borderRadius: '14px',
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid #E5E7EB',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      margin: '0 auto 12px',
+                      color: '#6B7280',
+                    }}
+                  >
+                    <MessageCircle style={{ width: 22, height: 22 }} />
+                  </div>
+                  <div style={{ fontSize: '14.5px', fontWeight: 600, color: '#111827', marginBottom: '4px' }}>
+                    Start the conversation
+                  </div>
+                  <p style={{ fontSize: '13px', color: '#6B7280', margin: 0, lineHeight: 1.5 }}>
+                    {isSendiYou
+                      ? 'Say hello! Your identity stays hidden unless you choose to reveal your profile.'
+                      : 'Share project requirements, timeline updates, or deliverable links right here.'}
+                  </p>
                 </div>
               )}
-              {messages.map((m) => {
-                const isMine = (m.sender?._id || m.senderId) === user._id;
+
+              {messages.map((m, idx) => {
+                const isMine =
+                  Boolean(m.isMine) ||
+                  (m.sender?._id || m.senderId) === user._id ||
+                  Boolean(myAlias && m.senderAlias === myAlias);
+
+                const curDay = formatDayLabel(m.createdAt);
+                const prevDay = idx > 0 ? formatDayLabel(messages[idx - 1].createdAt) : null;
+                const showDaySeparator = curDay && curDay !== prevDay;
+
                 return (
-                  <div key={m._id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
-                    <div className="text-[10px] text-stripe-muted mb-1 px-1">
-                      {isMine ? 'You' : (m.sender?.name || otherParty.name)}
-                      {' · '}
-                      {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </div>
+                  <div key={m._id || idx}>
+                    {showDaySeparator && (
+                      <div style={{ display: 'flex', justifyContent: 'center', margin: '8px 0 14px' }}>
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            color: '#6B7280',
+                            backgroundColor: '#FFFFFF',
+                            border: '1px solid #E5E7EB',
+                            padding: '3px 11px',
+                            borderRadius: '999px',
+                          }}
+                        >
+                          {curDay}
+                        </span>
+                      </div>
+                    )}
+
                     <div
-                      className="max-w-[75%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed"
-                      style={{
-                        background: isMine ? '#635BFF' : '#ffffff',
-                        color: isMine ? '#ffffff' : '#425466',
-                        border: isMine ? 'none' : '1px solid #E6EBF1',
-                        borderBottomRightRadius: isMine ? '4px' : '16px',
-                        borderBottomLeftRadius:  !isMine ? '4px' : '16px',
-                        boxShadow: isMine
-                          ? '0 2px 8px rgba(99,91,255,0.3)'
-                          : '0 1px 4px rgba(0,0,0,0.06)',
-                      }}
+                      className={`order-message-item flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                     >
-                      {m.content}
+                      <div
+                        style={{
+                          fontSize: '11px',
+                          color: '#9CA3AF',
+                          marginBottom: '4px',
+                          padding: '0 4px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                        }}
+                      >
+                        <span style={{ fontWeight: 500, color: '#6B7280' }}>
+                          {isMine ? 'You' : m.sender?.name || m.senderAlias || otherParty?.name}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                        {isMine && <DeliveryStatusIcon read={m.read} />}
+                      </div>
+
+                      <div
+                        style={{
+                          maxWidth: '76%',
+                          padding: '10px 15px',
+                          borderRadius: '16px',
+                          borderBottomRightRadius: isMine ? '4px' : '16px',
+                          borderBottomLeftRadius: !isMine ? '4px' : '16px',
+                          backgroundColor: isMine ? '#111827' : '#FFFFFF',
+                          color: isMine ? '#FFFFFF' : '#111827',
+                          border: isMine ? '1px solid #111827' : '1px solid #E5E7EB',
+                          fontSize: '14px',
+                          lineHeight: 1.55,
+                          boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)',
+                        }}
+                      >
+                        <ChatMessageContent content={m.content} isMine={isMine} />
+                      </div>
                     </div>
                   </div>
                 );
@@ -589,148 +1262,368 @@ export default function OrderDetail() {
               <div ref={chatBottomRef} />
             </div>
 
-            {/* Input */}
-            <form onSubmit={handleSend} className="p-4 bg-white border-t border-stripe-border">
-              <div className="relative flex items-center gap-2">
+            {/* Composer Input */}
+            <form
+              onSubmit={handleSend}
+              style={{
+                padding: '14px 16px',
+                backgroundColor: '#FFFFFF',
+                borderTop: '1px solid #E5E7EB',
+                flexShrink: 0,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  backgroundColor: '#FAFAFA',
+                  border: '1px solid #D1D5DB',
+                  borderRadius: '12px',
+                  padding: '5px 6px 5px 14px',
+                }}
+              >
                 <input
                   ref={inputRef}
                   type="text"
                   value={newMessage}
                   onChange={(e) => setNewMessage(e.target.value)}
                   placeholder="Type a message…"
-                  className="stripe-input flex-1 pr-12 py-3"
                   autoComplete="off"
+                  style={{
+                    flex: 1,
+                    border: 'none',
+                    outline: 'none',
+                    background: 'transparent',
+                    fontFamily: FONT_STACK,
+                    fontSize: '14px',
+                    color: '#111827',
+                    height: '36px',
+                    minWidth: 0,
+                  }}
                 />
                 <button
                   type="submit"
+                  aria-label="Send message"
                   disabled={!newMessage.trim() || sending}
-                  className="absolute right-2 p-1.5 bg-stripe-purple text-white rounded-lg disabled:opacity-40 hover:bg-[#524ae3] transition-colors"
+                  style={{
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '9px',
+                    border: 'none',
+                    backgroundColor: newMessage.trim() ? '#111827' : '#E5E7EB',
+                    color: newMessage.trim() ? '#FFFFFF' : '#9CA3AF',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: !newMessage.trim() || sending ? 'not-allowed' : 'pointer',
+                    transition: 'background-color 0.15s ease',
+                    flexShrink: 0,
+                  }}
                 >
-                  {sending
-                    ? <Loader className="h-4 w-4 animate-spin" />
-                    : <Send className="h-4 w-4" />}
+                  {sending ? (
+                    <Loader style={{ width: 16, height: 16 }} className="animate-spin" />
+                  ) : (
+                    <Send style={{ width: 15, height: 15 }} />
+                  )}
                 </button>
               </div>
             </form>
           </div>
 
-          {/* ── RIGHT: Order Summary ────────────────────── */}
-          <div className="w-full lg:w-80 shrink-0 space-y-6">
-            <div className="stripe-card bg-white p-6">
-              <h3 className="font-bold text-stripe-slate mb-4">Order Summary</h3>
-              <div className="space-y-3 mb-6">
-                <div className="flex justify-between text-sm">
-                  <span className="text-stripe-muted">Item price</span>
-                  <span className="font-medium text-stripe-slate">₹{order.price?.toLocaleString()}</span>
+          {/* ══════════════════════════════════════════════════
+              RIGHT COLUMN: Summary, Escrow, UPI & Context Cards
+             ══════════════════════════════════════════════════ */}
+          <div className={`${mobileTab === 'chat' ? 'hidden lg:flex' : 'flex'} flex-col gap-4 w-full`}>
+            {/* 1. Primary Order Summary & Financial Card */}
+            <div
+              style={{
+                backgroundColor: '#FFFFFF',
+                border: '1px solid #E5E7EB',
+                borderRadius: '16px',
+                padding: '22px',
+                boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)',
+              }}
+            >
+              <h3
+                style={{
+                  fontFamily: FONT_STACK,
+                  fontSize: '15px',
+                  fontWeight: 700,
+                  color: '#111827',
+                  margin: '0 0 16px',
+                  letterSpacing: '-0.01em',
+                }}
+              >
+                Order summary
+              </h3>
+
+              {/* Price Breakdown */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '18px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13.5px', color: '#6B7280' }}>
+                  <span>Service price</span>
+                  <span style={{ fontWeight: 500, color: '#111827' }}>
+                    ₹{order.price?.toLocaleString('en-IN')}
+                  </span>
                 </div>
+
                 {!isBuyer && order.paymentMethod === 'razorpay' && order.status !== 'pending_negotiation' && (
-                  <div className="flex justify-between text-sm">
-                    <span className="text-stripe-muted">Platform fee</span>
-                    <span className="font-medium text-stripe-slate">- ₹{order.platformFee?.toLocaleString()}</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13.5px', color: '#6B7280' }}>
+                    <span>Platform fee</span>
+                    <span style={{ fontWeight: 500, color: '#6B7280' }}>
+                      − ₹{order.platformFee?.toLocaleString('en-IN')}
+                    </span>
                   </div>
                 )}
-                <div className="border-t border-stripe-border pt-3 flex justify-between font-bold text-stripe-slate">
-                  <span>{isBuyer ? 'Total Paid' : 'Net Earnings'}</span>
-                  <span>₹{(isBuyer ? order.price : (order.paymentMethod === 'manual' || order.status === 'pending_negotiation' ? order.price : order.sellerEarnings))?.toLocaleString()}</span>
+
+                {order.paymentMethod && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13.5px', color: '#6B7280' }}>
+                    <span>Payment mode</span>
+                    <span style={{ fontWeight: 500, color: '#111827' }}>
+                      {order.paymentMethod === 'manual' ? 'Direct UPI' : 'Razorpay Escrow'}
+                    </span>
+                  </div>
+                )}
+
+                <div
+                  style={{
+                    borderTop: '1px solid #F3F4F6',
+                    paddingTop: '12px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'baseline',
+                  }}
+                >
+                  <span style={{ fontSize: '14px', fontWeight: 600, color: '#111827' }}>
+                    {isBuyer ? 'Total amount' : 'Net earnings'}
+                  </span>
+                  <span style={{ fontSize: '17px', fontWeight: 700, color: '#111827', letterSpacing: '-0.02em' }}>
+                    ₹{netAmount?.toLocaleString('en-IN')}
+                  </span>
                 </div>
               </div>
 
-              {/* Payment / Payout Status for Completed standard orders */}
-              {!isPlayground && order.status === 'completed' && (
-                <div className="mb-6 p-4 rounded-xl border border-stripe-border bg-slate-50">
-                  <div className="text-xs font-bold text-stripe-slate uppercase tracking-wider mb-2">Payment Status</div>
-                  {order.payout ? (
-                    order.payout.status === 'paid' ? (
-                      <div className="space-y-1.5 text-center">
-                        <span className="inline-flex text-[10px] font-bold px-2.5 py-0.5 rounded-full text-emerald-700 bg-emerald-50 border border-emerald-200">💸 Payment Successfully</span>
-                        <div className="text-[10px] text-stripe-muted leading-tight">
-                          Earnings of <strong>₹{order.payout.amount?.toLocaleString()}</strong> successfully paid to UPI: <span className="font-mono font-semibold text-stripe-slate">{order.payout.upi_id}</span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="space-y-1.5 text-center">
-                        <span className="inline-flex text-[10px] font-bold px-2.5 py-0.5 rounded-full text-amber-700 bg-amber-50 border border-amber-200 animate-pulse">⏳ Processing Payment</span>
-                        <div className="text-[10px] text-stripe-muted leading-tight">
-                          Transfer of <strong>₹{order.payout.amount?.toLocaleString()}</strong> is being processed to UPI: <span className="font-mono font-semibold text-stripe-slate">{order.payout.upi_id || 'NOT SET'}</span>
-                        </div>
-                      </div>
-                    )
+              {/* ── Pay Pending Razorpay Order (if pending without manual flow) ── */}
+              {!isPlayground && isBuyer && order.status === 'pending' && order.paymentMethod !== 'manual' && (
+                <button
+                  type="button"
+                  onClick={handlePayPendingOrder}
+                  disabled={payLoading}
+                  style={{
+                    fontFamily: FONT_STACK,
+                    width: '100%',
+                    height: '42px',
+                    borderRadius: '10px',
+                    border: 'none',
+                    backgroundColor: '#111827',
+                    color: '#FFFFFF',
+                    fontSize: '13.5px',
+                    fontWeight: 600,
+                    cursor: payLoading ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                    marginBottom: '16px',
+                  }}
+                >
+                  {payLoading ? (
+                    <Loader style={{ width: 15, height: 15 }} className="animate-spin" />
                   ) : (
-                    <div className="space-y-1.5 text-center">
-                      <span className="inline-flex text-[10px] font-bold px-2.5 py-0.5 rounded-full text-amber-700 bg-amber-50 border border-amber-200 animate-pulse">⏳ Processing Payment</span>
-                      <div className="text-[10px] text-stripe-muted leading-tight">
-                        Manual payout is being processed by the admin
-                      </div>
-                    </div>
+                    <>
+                      <Shield style={{ width: 15, height: 15 }} />
+                      Complete Payment (₹{order.price?.toLocaleString('en-IN')})
+                    </>
                   )}
-                </div>
+                </button>
               )}
 
+              {/* ── Negotiation Phase Panel ── */}
               {order.status === 'pending_negotiation' && (
-                <div className="mb-6 p-4 rounded-xl border-2 border-amber-200 bg-amber-50">
-                  <h4 className="font-bold text-amber-800 mb-2 flex items-center gap-1.5">
-                    <AlertTriangle className="h-4 w-4" /> Negotiation Phase
-                  </h4>
+                <div
+                  style={{
+                    padding: '16px',
+                    borderRadius: '12px',
+                    backgroundColor: '#FFFBEB',
+                    border: '1px solid #FDE68A',
+                    marginBottom: '16px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '7px',
+                      fontSize: '13px',
+                      fontWeight: 700,
+                      color: '#92400E',
+                      marginBottom: '6px',
+                    }}
+                  >
+                    <AlertTriangle style={{ width: 15, height: 15, color: '#D97706' }} />
+                    Negotiation phase
+                  </div>
+
                   {isBuyer ? (
-                    <div className="text-sm text-amber-700">
-                      <p className="mb-4">Discuss the requirements in the chat. The seller will set the final price here.</p>
-                      <div className="space-y-2">
-                        {/* Razorpay — Coming Soon */}
-                        <button disabled className="w-full flex items-center gap-3 p-3 rounded-xl border-2 border-slate-200 bg-white/60 opacity-50 cursor-not-allowed">
-                          <div className="w-8 h-8 rounded-lg bg-slate-200 flex items-center justify-center shrink-0"><Shield className="h-4 w-4 text-slate-400" /></div>
-                          <div className="text-left flex-1">
-                            <div className="text-xs font-bold text-slate-400">Pay with Razorpay</div>
-                          </div>
-                          <span className="text-[8px] font-bold uppercase bg-amber-100 text-amber-600 px-1.5 py-0.5 rounded-full border border-amber-200">Coming Soon</span>
-                        </button>
-                        {/* Manual UPI — Active */}
+                    <div>
+                      <p style={{ fontSize: '12.5px', color: '#B45309', margin: '0 0 12px', lineHeight: 1.5 }}>
+                        Confirm project scope in chat. Once the price is agreed, choose your payment method below:
+                      </p>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         <button
+                          type="button"
+                          disabled
+                          style={{
+                            width: '100%',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            padding: '10px 12px',
+                            borderRadius: '10px',
+                            border: '1px solid #E5E7EB',
+                            backgroundColor: 'rgba(255,255,255,0.65)',
+                            opacity: 0.6,
+                            cursor: 'not-allowed',
+                          }}
+                        >
+                          <Shield style={{ width: 15, height: 15, color: '#9CA3AF' }} />
+                          <span style={{ flex: 1, textAlign: 'left', fontSize: '12.5px', fontWeight: 600, color: '#6B7280' }}>
+                            Razorpay Checkout
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 600,
+                              padding: '2px 7px',
+                              borderRadius: '999px',
+                              backgroundColor: '#F3F4F6',
+                              color: '#6B7280',
+                            }}
+                          >
+                            Soon
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={async () => {
                             setManualPayLoading(true);
                             try {
                               await api.put(`/orders/${id}/choose-manual-payment`);
                               const orderRes = await api.get(`/orders/${id}`);
                               setOrder(orderRes.data.order);
-                            } catch (err) { alert(err.response?.data?.message || 'Failed to select manual payment.'); }
-                            finally { setManualPayLoading(false); }
+                            } catch (err) {
+                              showToast(err.response?.data?.message || 'Failed to select manual payment.', 'error');
+                            } finally {
+                              setManualPayLoading(false);
+                            }
                           }}
                           disabled={manualPayLoading}
-                          className="w-full flex items-center gap-3 p-3 rounded-xl border-2 border-amber-400/60 bg-amber-100/40 hover:bg-amber-100 transition-all disabled:opacity-60 group"
+                          style={{
+                            fontFamily: FONT_STACK,
+                            width: '100%',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            padding: '11px 12px',
+                            borderRadius: '10px',
+                            border: '1px solid #111827',
+                            backgroundColor: '#111827',
+                            color: '#FFFFFF',
+                            cursor: manualPayLoading ? 'not-allowed' : 'pointer',
+                          }}
                         >
-                          <div className="w-8 h-8 rounded-lg bg-amber-200/60 flex items-center justify-center shrink-0"><span className="text-base">📱</span></div>
-                          <div className="text-left flex-1">
-                            <div className="text-xs font-bold text-amber-800">Pay Manually via UPI (₹{order.price})</div>
-                          </div>
-                          {manualPayLoading ? <Loader className="h-4 w-4 animate-spin text-amber-600" /> : <ChevronRight className="h-4 w-4 text-amber-600" />}
+                          <Smartphone style={{ width: 16, height: 16, flexShrink: 0 }} />
+                          <span style={{ flex: 1, textAlign: 'left', fontSize: '13px', fontWeight: 600 }}>
+                            Pay via UPI (₹{order.price?.toLocaleString('en-IN')})
+                          </span>
+                          {manualPayLoading ? (
+                            <Loader style={{ width: 15, height: 15 }} className="animate-spin" />
+                          ) : (
+                            <ChevronRight style={{ width: 15, height: 15 }} />
+                          )}
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <div className="text-sm text-amber-700">
-                      <p className="mb-3">Once you agree on the requirements, set the final price below for the buyer to pay.</p>
-                      <div className="flex gap-2">
-                        <div className="relative flex-1">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-amber-600 font-bold">₹</span>
-                          <input 
+                    <div>
+                      <p style={{ fontSize: '12.5px', color: '#B45309', margin: '0 0 10px', lineHeight: 1.5 }}>
+                        Set the agreed final price (min ₹50) for the buyer to pay:
+                      </p>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <div style={{ position: 'relative', flex: 1 }}>
+                          <span
+                            style={{
+                              position: 'absolute',
+                              left: '11px',
+                              top: '50%',
+                              transform: 'translateY(-50%)',
+                              color: '#6B7280',
+                              fontWeight: 600,
+                              fontSize: '13.5px',
+                            }}
+                          >
+                            ₹
+                          </span>
+                          <input
                             type="number"
                             min={50}
-                            className="stripe-input pl-7 !bg-white !border-amber-300"
-                            placeholder="Enter amount"
+                            placeholder="Amount"
                             value={negotiationPrice}
                             onChange={(e) => setNegotiationPrice(e.target.value)}
+                            style={{
+                              fontFamily: FONT_STACK,
+                              width: '100%',
+                              height: '38px',
+                              padding: '0 10px 0 26px',
+                              borderRadius: '9px',
+                              border: '1px solid #D1D5DB',
+                              backgroundColor: '#FFFFFF',
+                              fontSize: '13.5px',
+                              color: '#111827',
+                              outline: 'none',
+                            }}
                           />
                         </div>
-                        <button 
+                        <button
+                          type="button"
                           onClick={handleSetPrice}
                           disabled={updatingPrice || !negotiationPrice}
-                          className="btn-primary shrink-0 !bg-amber-600 hover:!bg-amber-700 disabled:opacity-60 px-4 py-2 text-sm"
+                          style={{
+                            fontFamily: FONT_STACK,
+                            height: '38px',
+                            padding: '0 14px',
+                            borderRadius: '9px',
+                            border: 'none',
+                            backgroundColor: '#111827',
+                            color: '#FFFFFF',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            cursor: updatingPrice || !negotiationPrice ? 'not-allowed' : 'pointer',
+                            opacity: updatingPrice || !negotiationPrice ? 0.55 : 1,
+                          }}
                         >
-                          {updatingPrice ? <Loader className="h-4 w-4 animate-spin" /> : 'Lock Price'}
+                          {updatingPrice ? <Loader style={{ width: 14, height: 14 }} className="animate-spin" /> : 'Lock Price'}
                         </button>
                       </div>
+
                       {priceSuccessMsg && (
-                        <div className="mt-3 flex items-start gap-1.5 bg-green-50 border border-green-200 text-green-700 rounded-lg px-3 py-2 text-xs font-medium">
-                          <CheckCircle className="h-4 w-4 shrink-0" />
+                        <div
+                          style={{
+                            marginTop: '10px',
+                            padding: '8px 10px',
+                            borderRadius: '8px',
+                            backgroundColor: '#ECFDF5',
+                            border: '1px solid #A7F3D0',
+                            color: '#065F46',
+                            fontSize: '12px',
+                            fontWeight: 500,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                          }}
+                        >
+                          <CheckCircle style={{ width: 14, height: 14, flexShrink: 0 }} />
                           {priceSuccessMsg}
                         </div>
                       )}
@@ -739,518 +1632,1081 @@ export default function OrderDetail() {
                 </div>
               )}
 
-              {/* ── Manual Payment Handshake Panel ── */}
-              {order.paymentMethod === 'manual' && order.manualPaymentStatus && !['completed', 'disputed', 'cancelled'].includes(order.status) && (
-                <div className="mb-6 p-4 rounded-xl border-2 border-stripe-purple/30 bg-stripe-purple/5">
-                  <h4 className="font-bold text-stripe-slate mb-3 flex items-center gap-1.5 text-sm">
-                    <span className="text-base">📱</span> Manual UPI Payment
-                  </h4>
+              {/* ── Manual UPI Handshake Panel ── */}
+              {order.paymentMethod === 'manual' &&
+                order.manualPaymentStatus &&
+                !['completed', 'disputed', 'cancelled'].includes(order.status) && (
+                  <div
+                    style={{
+                      padding: '16px',
+                      borderRadius: '12px',
+                      backgroundColor: '#FAFAFA',
+                      border: '1px solid #E5E7EB',
+                      marginBottom: '16px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '7px',
+                        fontSize: '13px',
+                        fontWeight: 700,
+                        color: '#111827',
+                        marginBottom: '12px',
+                      }}
+                    >
+                      <Smartphone style={{ width: 15, height: 15, color: '#4F46E5' }} />
+                      Direct UPI verification
+                    </div>
 
-                  {/* STATE: awaiting_payment — Buyer sees UPI details */}
-                  {order.manualPaymentStatus === 'awaiting_payment' && isBuyer && (
-                    <div className="space-y-3">
-                      <div className="bg-white p-3.5 rounded-xl border border-stripe-border">
-                        <div className="text-[10px] font-bold text-stripe-muted uppercase tracking-wider mb-2">Pay to Seller's UPI</div>
-                        {order.sellerUpiId ? (
-                          <div className="flex items-center justify-between bg-slate-50 p-3 rounded-lg border border-slate-200">
-                            <span className="font-mono font-bold text-stripe-slate text-sm">{order.sellerUpiId}</span>
-                            <button
-                              onClick={() => { navigator.clipboard.writeText(order.sellerUpiId); }}
-                              className="text-[10px] font-bold text-stripe-purple bg-stripe-purple/10 px-2.5 py-1 rounded-md hover:bg-stripe-purple/20 transition-colors"
-                            >Copy</button>
+                    {/* Buyer: awaiting_payment */}
+                    {order.manualPaymentStatus === 'awaiting_payment' && isBuyer && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <div
+                          style={{
+                            backgroundColor: '#FFFFFF',
+                            border: '1px solid #E5E7EB',
+                            borderRadius: '10px',
+                            padding: '12px',
+                          }}
+                        >
+                          <div style={{ fontSize: '11px', fontWeight: 600, color: '#6B7280', marginBottom: '6px' }}>
+                            Seller&apos;s UPI ID
                           </div>
-                        ) : (
-                          <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 text-amber-700 rounded-lg px-3 py-2.5 text-xs">
-                            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                            Seller hasn't set up their UPI ID yet. Please ask them in chat.
-                          </div>
-                        )}
-                        <div className="mt-2.5 flex items-baseline gap-1">
-                          <span className="text-[10px] text-stripe-muted">Amount:</span>
-                          <span className="font-bold text-stripe-slate">₹{order.price?.toLocaleString()}</span>
-                        </div>
-                        <p className="text-[10px] text-stripe-muted mt-2 mb-3 leading-relaxed">Open any UPI app (GPay, PhonePe, Paytm) and send the amount to the above UPI ID.</p>
-                        
-                        {order.sellerUpiId && (
-                          /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ? (
-                            <a
-                              href={`upi://pay?pa=${order.sellerUpiId}&pn=${encodeURIComponent(order.seller?.name || 'Seller')}&am=${order.price}&cu=INR&tn=${encodeURIComponent(`Payment for order ${String(order._id || id).slice(-8)}`)}`}
-                              className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-stripe-purple/30 bg-stripe-purple text-white text-xs font-bold shadow-md hover:bg-[#524ae3] hover:shadow-lg transition-all"
+
+                          {order.sellerUpiId ? (
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '8px',
+                                padding: '8px 10px',
+                                borderRadius: '8px',
+                                backgroundColor: '#FAFAFA',
+                                border: '1px solid #E5E7EB',
+                              }}
                             >
-                              <span className="text-base">🚀</span> Pay Securely via UPI App
-                            </a>
+                              <span style={{ fontFamily: MONO_STACK, fontSize: '12.5px', fontWeight: 600, color: '#111827', wordBreak: 'break-all' }}>
+                                {order.sellerUpiId}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={handleCopyUpi}
+                                style={{
+                                  padding: '4px 9px',
+                                  borderRadius: '6px',
+                                  border: '1px solid #D1D5DB',
+                                  backgroundColor: '#FFFFFF',
+                                  fontSize: '11.5px',
+                                  fontWeight: 600,
+                                  color: copiedUpi ? '#059669' : '#111827',
+                                  cursor: 'pointer',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {copiedUpi ? 'Copied ✓' : 'Copy'}
+                              </button>
+                            </div>
                           ) : (
-                            <button
-                              onClick={() => alert("Please switch to your mobile phone for manual UPI payment, or use the UPI ID to pay manually.")}
-                              className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-stripe-purple/30 bg-stripe-purple text-white text-xs font-bold shadow-md hover:bg-[#524ae3] hover:shadow-lg transition-all"
+                            <div
+                              style={{
+                                padding: '8px 10px',
+                                borderRadius: '8px',
+                                backgroundColor: '#FFFBEB',
+                                border: '1px solid #FDE68A',
+                                color: '#B45309',
+                                fontSize: '12px',
+                              }}
                             >
-                              <span className="text-base">🚀</span> Pay Securely via UPI App
-                            </button>
-                          )
+                              Seller hasn&apos;t added a UPI ID yet — ask them in chat.
+                            </div>
+                          )}
+
+                          <p style={{ fontSize: '11.5px', color: '#6B7280', margin: '10px 0 0', lineHeight: 1.45 }}>
+                            Send <strong style={{ color: '#111827' }}>₹{order.price?.toLocaleString('en-IN')}</strong> via GPay, PhonePe, or Paytm, then tap <strong>I Have Paid</strong>.
+                          </p>
+
+                          {order.sellerUpiId && (
+                            /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ? (
+                              <a
+                                href={`upi://pay?pa=${order.sellerUpiId}&pn=${encodeURIComponent(order.seller?.name || 'Seller')}&am=${order.price}&cu=INR&tn=${encodeURIComponent(`Cosen Order ${shortOrderId}`)}`}
+                                style={{
+                                  marginTop: '10px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: '6px',
+                                  height: '38px',
+                                  borderRadius: '9px',
+                                  backgroundColor: '#111827',
+                                  color: '#FFFFFF',
+                                  fontSize: '12.5px',
+                                  fontWeight: 600,
+                                  textDecoration: 'none',
+                                }}
+                              >
+                                Open UPI App
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => showToast('Open GPay / PhonePe on your phone and pay using the copied UPI ID above.', 'info')}
+                                style={{
+                                  marginTop: '10px',
+                                  width: '100%',
+                                  height: '38px',
+                                  borderRadius: '9px',
+                                  border: '1px solid #E5E7EB',
+                                  backgroundColor: '#FAFAFA',
+                                  color: '#374151',
+                                  fontSize: '12.5px',
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Pay via Mobile UPI App
+                              </button>
+                            )
+                          )}
+                        </div>
+
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setManualPayLoading(true);
+                              try {
+                                const { data } = await api.put(`/orders/${id}/cancel-manual-payment`);
+                                if (data.success) setOrder(data.order);
+                              } catch (err) {
+                                showToast(err.response?.data?.message || 'Failed to cancel.', 'error');
+                              } finally {
+                                setManualPayLoading(false);
+                              }
+                            }}
+                            disabled={manualPayLoading}
+                            style={{
+                              fontFamily: FONT_STACK,
+                              flex: 1,
+                              height: '38px',
+                              borderRadius: '9px',
+                              border: '1px solid #E5E7EB',
+                              backgroundColor: '#FFFFFF',
+                              color: '#4B5563',
+                              fontSize: '12.5px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setManualPayLoading(true);
+                              try {
+                                const { data } = await api.put(`/orders/${id}/buyer-claimed-paid`);
+                                if (data.success) {
+                                  setOrder(data.order);
+                                  showToast('Seller notified! Waiting for UPI confirmation.', 'success');
+                                }
+                              } catch (err) {
+                                showToast(err.response?.data?.message || 'Failed to mark paid.', 'error');
+                              } finally {
+                                setManualPayLoading(false);
+                              }
+                            }}
+                            disabled={manualPayLoading}
+                            style={{
+                              fontFamily: FONT_STACK,
+                              flex: 1,
+                              height: '38px',
+                              borderRadius: '9px',
+                              border: 'none',
+                              backgroundColor: '#059669',
+                              color: '#FFFFFF',
+                              fontSize: '12.5px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '5px',
+                            }}
+                          >
+                            {manualPayLoading ? (
+                              <Loader style={{ width: 14, height: 14 }} className="animate-spin" />
+                            ) : (
+                              <Check style={{ width: 14, height: 14 }} />
+                            )}
+                            I Have Paid
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Seller: awaiting_payment */}
+                    {order.manualPaymentStatus === 'awaiting_payment' && !isBuyer && (
+                      <div style={{ fontSize: '12.5px', color: '#4B5563', lineHeight: 1.5 }}>
+                        Waiting for the buyer to transfer <strong style={{ color: '#111827' }}>₹{order.price?.toLocaleString('en-IN')}</strong> to your UPI ID. You&apos;ll confirm receipt right here.
+                      </div>
+                    )}
+
+                    {/* Seller: buyer_claimed_paid */}
+                    {order.manualPaymentStatus === 'buyer_claimed_paid' && !isBuyer && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <div
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: '9px',
+                            backgroundColor: '#FFFBEB',
+                            border: '1px solid #FDE68A',
+                            fontSize: '12.5px',
+                            color: '#92400E',
+                            lineHeight: 1.45,
+                          }}
+                        >
+                          <strong>Buyer marked ₹{order.price?.toLocaleString('en-IN')} as paid.</strong> Check your UPI app before confirming.
+                        </div>
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setManualPayLoading(true);
+                              try {
+                                const { data } = await api.put(`/orders/${id}/seller-reject-payment`);
+                                if (data.success) setOrder(data.order);
+                              } catch (err) {
+                                showToast(err.response?.data?.message || 'Failed to update.', 'error');
+                              } finally {
+                                setManualPayLoading(false);
+                              }
+                            }}
+                            disabled={manualPayLoading}
+                            style={{
+                              fontFamily: FONT_STACK,
+                              flex: 1,
+                              height: '38px',
+                              borderRadius: '9px',
+                              border: '1px solid #FECACA',
+                              backgroundColor: '#FEF2F2',
+                              color: '#DC2626',
+                              fontSize: '12.5px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Not Received
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setManualPayLoading(true);
+                              try {
+                                const { data } = await api.put(`/orders/${id}/seller-confirm-payment`);
+                                if (data.success) {
+                                  setOrder(data.order);
+                                  showToast('Payment confirmed! Order is now in progress.', 'success');
+                                }
+                              } catch (err) {
+                                showToast(err.response?.data?.message || 'Failed to confirm.', 'error');
+                              } finally {
+                                setManualPayLoading(false);
+                              }
+                            }}
+                            disabled={manualPayLoading}
+                            style={{
+                              fontFamily: FONT_STACK,
+                              flex: 1,
+                              height: '38px',
+                              borderRadius: '9px',
+                              border: 'none',
+                              backgroundColor: '#059669',
+                              color: '#FFFFFF',
+                              fontSize: '12.5px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '5px',
+                            }}
+                          >
+                            {manualPayLoading ? (
+                              <Loader style={{ width: 14, height: 14 }} className="animate-spin" />
+                            ) : (
+                              <Check style={{ width: 14, height: 14 }} />
+                            )}
+                            Confirm &amp; Start
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Buyer: buyer_claimed_paid */}
+                    {order.manualPaymentStatus === 'buyer_claimed_paid' && isBuyer && (
+                      <div style={{ fontSize: '12.5px', color: '#4B5563', lineHeight: 1.5 }}>
+                        Payment of <strong style={{ color: '#111827' }}>₹{order.price?.toLocaleString('en-IN')}</strong> reported — waiting for the seller to verify in their UPI app.
+                      </div>
+                    )}
+
+                    {/* Both: seller_confirmed */}
+                    {order.manualPaymentStatus === 'seller_confirmed' && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '10px 12px',
+                          borderRadius: '9px',
+                          backgroundColor: '#ECFDF5',
+                          border: '1px solid #A7F3D0',
+                          color: '#065F46',
+                          fontSize: '12.5px',
+                          fontWeight: 600,
+                        }}
+                      >
+                        <CheckCircle style={{ width: 15, height: 15, color: '#059669', flexShrink: 0 }} />
+                        UPI payment verified · Order active
+                      </div>
+                    )}
+                  </div>
+                )}
+
+              {/* ── Playground 1v1 Host Entry Fee & Match Voting ── */}
+              {isPlayground && order.status === 'pending' && order.buyerPaid && !order.sellerPaid && (
+                <div
+                  style={{
+                    padding: '16px',
+                    borderRadius: '12px',
+                    backgroundColor: '#FFFBEB',
+                    border: '1px solid #FDE68A',
+                    marginBottom: '16px',
+                  }}
+                >
+                  {isBuyer ? (
+                    <div style={{ fontSize: '12.5px', color: '#92400E', lineHeight: 1.5 }}>
+                      <strong>Waiting for host.</strong> Your entry fee is locked — the match begins once the host matches ₹{order.price}.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      <div style={{ fontSize: '13px', fontWeight: 700, color: '#92400E' }}>
+                        Match entry fee required
+                      </div>
+                      <p style={{ fontSize: '12.5px', color: '#B45309', margin: 0, lineHeight: 1.45 }}>
+                        Match the challenger&apos;s ₹{order.price} entry fee to start. Winner takes 1.8× pool!
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleSellerPayEscrow}
+                        disabled={sellerPayLoading}
+                        style={{
+                          fontFamily: FONT_STACK,
+                          width: '100%',
+                          height: '40px',
+                          borderRadius: '10px',
+                          border: 'none',
+                          backgroundColor: '#111827',
+                          color: '#FFFFFF',
+                          fontSize: '13px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {sellerPayLoading ? (
+                          <Loader style={{ width: 15, height: 15 }} className="animate-spin mx-auto" />
+                        ) : (
+                          `Pay Entry Fee (₹${order.price})`
                         )}
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={async () => {
-                            setManualPayLoading(true);
-                            try {
-                              const { data } = await api.put(`/orders/${id}/cancel-manual-payment`);
-                              if (data.success) setOrder(data.order);
-                            } catch (err) { alert(err.response?.data?.message || 'Failed to cancel.'); } 
-                            finally { setManualPayLoading(false); }
-                          }}
-                          disabled={manualPayLoading}
-                          className="flex-1 py-2.5 px-3 rounded-lg border-2 border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-60"
-                        >Cancel Payment</button>
-                        <button
-                          onClick={async () => {
-                            setManualPayLoading(true);
-                            try {
-                              const { data } = await api.put(`/orders/${id}/buyer-claimed-paid`);
-                              if (data.success) setOrder(data.order);
-                            } catch (err) { alert(err.response?.data?.message || 'Failed.'); }
-                            finally { setManualPayLoading(false); }
-                          }}
-                          disabled={manualPayLoading}
-                          className="flex-1 py-2.5 px-3 rounded-lg border-2 border-emerald-300 bg-emerald-50 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition-colors disabled:opacity-60 flex items-center justify-center gap-1.5"
-                        >
-                          {manualPayLoading ? <Loader className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
-                          I Have Paid
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* STATE: awaiting_payment — Seller sees waiting */}
-                  {order.manualPaymentStatus === 'awaiting_payment' && !isBuyer && (
-                    <div className="bg-white p-3.5 rounded-xl border border-stripe-border text-center space-y-2">
-                      <div className="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center mx-auto text-xl animate-pulse">⏳</div>
-                      <p className="text-xs font-semibold text-stripe-slate">Waiting for Buyer's Payment</p>
-                      <p className="text-[10px] text-stripe-muted">The buyer has been shown your UPI details. You'll be notified once they claim payment.</p>
-                    </div>
-                  )}
-
-                  {/* STATE: buyer_claimed_paid — Seller sees Working / Not Received */}
-                  {order.manualPaymentStatus === 'buyer_claimed_paid' && !isBuyer && (
-                    <div className="space-y-3">
-                      <div className="bg-amber-50 border border-amber-200 p-3.5 rounded-xl text-center space-y-2">
-                        <div className="w-10 h-10 bg-amber-100 rounded-full flex items-center justify-center mx-auto text-xl">💰</div>
-                        <p className="text-xs font-bold text-amber-800">Buyer Claims They Have Paid</p>
-                        <p className="text-[10px] text-amber-700">₹{order.price?.toLocaleString()} via UPI. Please check your UPI app to verify.</p>
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={async () => {
-                            setManualPayLoading(true);
-                            try {
-                              const { data } = await api.put(`/orders/${id}/seller-reject-payment`);
-                              if (data.success) setOrder(data.order);
-                            } catch (err) { alert(err.response?.data?.message || 'Failed.'); }
-                            finally { setManualPayLoading(false); }
-                          }}
-                          disabled={manualPayLoading}
-                          className="flex-1 py-2.5 px-3 rounded-lg border-2 border-red-200 bg-red-50 text-xs font-bold text-red-600 hover:bg-red-100 transition-colors disabled:opacity-60"
-                        >❌ Not Received</button>
-                        <button
-                          onClick={async () => {
-                            setManualPayLoading(true);
-                            try {
-                              const { data } = await api.put(`/orders/${id}/seller-confirm-payment`);
-                              if (data.success) setOrder(data.order);
-                            } catch (err) { alert(err.response?.data?.message || 'Failed.'); }
-                            finally { setManualPayLoading(false); }
-                          }}
-                          disabled={manualPayLoading}
-                          className="flex-1 py-2.5 px-3 rounded-lg border-2 border-emerald-300 bg-emerald-50 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition-colors disabled:opacity-60 flex items-center justify-center gap-1.5"
-                        >
-                          {manualPayLoading ? <Loader className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
-                          ✅ Working
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* STATE: buyer_claimed_paid — Buyer sees waiting */}
-                  {order.manualPaymentStatus === 'buyer_claimed_paid' && isBuyer && (
-                    <div className="bg-white p-3.5 rounded-xl border border-stripe-border text-center space-y-2">
-                      <div className="w-10 h-10 bg-amber-100 rounded-full flex items-center justify-center mx-auto text-xl animate-pulse">⏳</div>
-                      <p className="text-xs font-semibold text-stripe-slate">Waiting for Seller Verification</p>
-                      <p className="text-[10px] text-stripe-muted">You claimed payment of ₹{order.price?.toLocaleString()}. The seller is verifying receipt in their UPI app.</p>
-                    </div>
-                  )}
-
-                  {/* STATE: seller_confirmed — Both see success (order is now inProgress) */}
-                  {order.manualPaymentStatus === 'seller_confirmed' && (
-                    <div className="bg-emerald-50 border border-emerald-200 p-3.5 rounded-xl text-center space-y-1.5">
-                      <CheckCircle className="h-6 w-6 text-emerald-500 mx-auto" />
-                      <p className="text-xs font-bold text-emerald-800">Payment Confirmed ✓</p>
-                      <p className="text-[10px] text-emerald-700">Manual UPI payment of ₹{order.price?.toLocaleString()} verified. Order is now in progress!</p>
+                      </button>
                     </div>
                   )}
                 </div>
               )}
 
+              {isPlayground && order.status === 'inProgress' && order.buyerPaid && order.sellerPaid && (
+                <div
+                  style={{
+                    padding: '16px',
+                    borderRadius: '12px',
+                    backgroundColor: '#FAFAFA',
+                    border: '1px solid #E5E7EB',
+                    marginBottom: '16px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '13px', fontWeight: 700, color: '#111827', marginBottom: '6px' }}>
+                    <Trophy style={{ width: 15, height: 15, color: '#D97706' }} />
+                    Declare match outcome
+                  </div>
+                  <p style={{ fontSize: '12px', color: '#6B7280', margin: '0 0 12px', lineHeight: 1.45 }}>
+                    Both players must report the honest result. Conflicting claims reset the vote.
+                  </p>
+
+                  {voteConflictError && (
+                    <div
+                      style={{
+                        padding: '9px 11px',
+                        borderRadius: '8px',
+                        backgroundColor: '#FEF2F2',
+                        border: '1px solid #FECACA',
+                        color: '#B91C1C',
+                        fontSize: '12px',
+                        fontWeight: 500,
+                        marginBottom: '10px',
+                      }}
+                    >
+                      {voteConflictError}
+                    </div>
+                  )}
+
+                  {hasVoted ? (
+                    <div
+                      style={{
+                        padding: '12px',
+                        borderRadius: '10px',
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid #E5E7EB',
+                        textAlign: 'center',
+                      }}
+                    >
+                      <div style={{ fontSize: '13px', fontWeight: 600, color: '#111827' }}>
+                        You declared: {myVote === 'win' ? '🏆 I Won' : '🤝 Opponent Won'}
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: '#6B7280', marginTop: '3px' }}>
+                        {hasOtherVoted ? 'Settling prize pool…' : 'Waiting for opponent to vote…'}
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => voteMatchResult('win')}
+                        disabled={votingOutcome}
+                        style={{
+                          fontFamily: FONT_STACK,
+                          flex: 1,
+                          height: '38px',
+                          borderRadius: '9px',
+                          border: '1px solid #A7F3D0',
+                          backgroundColor: '#ECFDF5',
+                          color: '#065F46',
+                          fontSize: '12.5px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        🏆 I Won
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => voteMatchResult('lose')}
+                        disabled={votingOutcome}
+                        style={{
+                          fontFamily: FONT_STACK,
+                          flex: 1,
+                          height: '38px',
+                          borderRadius: '9px',
+                          border: '1px solid #E5E7EB',
+                          backgroundColor: '#FFFFFF',
+                          color: '#374151',
+                          fontSize: '12.5px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        I Lost
+                      </button>
+                    </div>
+                  )}
+
+                  <div
+                    style={{
+                      marginTop: '12px',
+                      paddingTop: '10px',
+                      borderTop: '1px solid #E5E7EB',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: '11.5px',
+                      color: '#6B7280',
+                    }}
+                  >
+                    <span>Opponent: <strong>{hasOtherVoted ? 'Voted ✓' : 'Pending'}</strong></span>
+                    <span>Prize pool: <strong style={{ color: '#111827' }}>₹{2 * order.price}</strong></span>
+                  </div>
+                </div>
+              )}
+
+              {/* ── Playground Completed Result ── */}
+              {isPlayground && order.status === 'completed' && (
+                <div
+                  style={{
+                    padding: '16px',
+                    borderRadius: '12px',
+                    backgroundColor: order.winnerId === user._id ? '#ECFDF5' : '#FAFAFA',
+                    border: order.winnerId === user._id ? '1px solid #A7F3D0' : '1px solid #E5E7EB',
+                    textAlign: 'center',
+                    marginBottom: '16px',
+                  }}
+                >
+                  <div style={{ fontSize: '22px', marginBottom: '4px' }}>
+                    {order.winnerId === user._id ? '🏆' : '🤝'}
+                  </div>
+                  <div style={{ fontSize: '13.5px', fontWeight: 700, color: order.winnerId === user._id ? '#065F46' : '#111827' }}>
+                    {order.winnerId === user._id ? 'Victory! Prize pool credited' : 'Match concluded'}
+                  </div>
+                  <p style={{ fontSize: '12px', color: order.winnerId === user._id ? '#047857' : '#6B7280', margin: '4px 0 0', lineHeight: 1.45 }}>
+                    {order.winnerId === user._id
+                      ? `Net winnings of ₹${(order.winnerEarnings || order.price * 1.8).toLocaleString('en-IN')} credited.`
+                      : `Prize pool awarded to ${order.winnerId === order.buyer?._id ? 'Buyer' : 'Seller'}.`}
+                  </p>
+                </div>
+              )}
+
+              {/* ── Consolidated Completed Payout & Review Status (Standard Orders) ── */}
+              {!isPlayground && order.status === 'completed' && (
+                <div
+                  style={{
+                    padding: '16px',
+                    borderRadius: '12px',
+                    backgroundColor: '#FAFAFA',
+                    border: '1px solid #E5E7EB',
+                    marginBottom: '16px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                    <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#111827' }}>Payout status</span>
+                    {order.payout?.status === 'paid' ? (
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          padding: '2px 9px',
+                          borderRadius: '999px',
+                          backgroundColor: '#ECFDF5',
+                          color: '#059669',
+                          border: '1px solid #A7F3D0',
+                        }}
+                      >
+                        Paid ✓
+                      </span>
+                    ) : order.paymentMethod === 'manual' ? (
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          padding: '2px 9px',
+                          borderRadius: '999px',
+                          backgroundColor: '#ECFDF5',
+                          color: '#059669',
+                          border: '1px solid #A7F3D0',
+                        }}
+                      >
+                        Direct UPI ✓
+                      </span>
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          padding: '2px 9px',
+                          borderRadius: '999px',
+                          backgroundColor: '#FFFBEB',
+                          color: '#B45309',
+                          border: '1px solid #FDE68A',
+                        }}
+                      >
+                        Processing
+                      </span>
+                    )}
+                  </div>
+
+                  <p style={{ fontSize: '12px', color: '#6B7280', margin: 0, lineHeight: 1.5 }}>
+                    {order.payout ? (
+                      order.payout.status === 'paid' ? (
+                        <>
+                          ₹{order.payout.amount?.toLocaleString('en-IN')} settled to UPI{' '}
+                          <strong style={{ fontFamily: MONO_STACK, color: '#111827' }}>{order.payout.upi_id}</strong>.
+                        </>
+                      ) : (
+                        <>
+                          ₹{order.payout.amount?.toLocaleString('en-IN')} payout queued for UPI{' '}
+                          <strong style={{ fontFamily: MONO_STACK, color: '#111827' }}>{order.payout.upi_id || 'pending setup'}</strong>.
+                        </>
+                      )
+                    ) : (
+                      'Order completed and funds released.'
+                    )}
+                  </p>
+
+                  {/* Published Review */}
+                  {order.review && (
+                    <div
+                      style={{
+                        marginTop: '12px',
+                        paddingTop: '12px',
+                        borderTop: '1px solid #E5E7EB',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                        <span style={{ fontSize: '12px', fontWeight: 600, color: '#111827' }}>
+                          {isBuyer ? 'Your review' : 'Buyer review'}
+                        </span>
+                        <div style={{ display: 'flex', gap: '2px' }}>
+                          {[...Array(5)].map((_, i) => (
+                            <Star
+                              key={i}
+                              style={{
+                                width: 13,
+                                height: 13,
+                                color: i < order.review.rating ? '#F59E0B' : '#E5E7EB',
+                                fill: i < order.review.rating ? '#F59E0B' : 'none',
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      {order.review.comment && (
+                        <p style={{ fontSize: '12.5px', color: '#4B5563', margin: '4px 0 0', fontStyle: 'italic', lineHeight: 1.45 }}>
+                          &ldquo;{order.review.comment}&rdquo;
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {isBuyer && !order.isReviewed && (
+                    <button
+                      type="button"
+                      onClick={() => setShowReviewModal(true)}
+                      style={{
+                        fontFamily: FONT_STACK,
+                        marginTop: '12px',
+                        width: '100%',
+                        height: '36px',
+                        borderRadius: '9px',
+                        border: '1px solid #E5E7EB',
+                        backgroundColor: '#FFFFFF',
+                        color: '#111827',
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                      }}
+                    >
+                      <Star style={{ width: 14, height: 14, color: '#F59E0B', fill: '#F59E0B' }} />
+                      Rate this experience
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* ── Buyer Requirements Box ── */}
               {order.requirements && (
-                <div className="mb-6">
-                  <h4 className="text-xs font-bold text-stripe-muted uppercase tracking-wider mb-2">Requirements</h4>
-                  <div className="bg-slate-50 p-3 rounded-lg text-sm text-stripe-slate whitespace-pre-wrap border border-slate-100">
+                <div style={{ marginBottom: '16px' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 600, color: '#6B7280', marginBottom: '6px' }}>
+                    Buyer requirements
+                  </div>
+                  <div
+                    style={{
+                      padding: '12px',
+                      borderRadius: '10px',
+                      backgroundColor: '#FAFAFA',
+                      border: '1px solid #E5E7EB',
+                      fontSize: '13px',
+                      color: '#374151',
+                      whiteSpace: 'pre-wrap',
+                      lineHeight: 1.5,
+                    }}
+                  >
                     {order.requirements}
                   </div>
                 </div>
               )}
 
-              <div className="space-y-3">
-                {/* ── Host / Seller Entry Fee checkout module ── */}
-                {isPlayground && order.status === 'pending' && order.buyerPaid && !order.sellerPaid && (
-                  <div>
-                    {isBuyer ? (
-                      <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl text-center space-y-3">
-                        <div className="w-10 h-10 bg-amber-100 rounded-full flex items-center justify-center mx-auto text-xl animate-pulse">⏳</div>
-                        <h4 className="font-bold text-amber-800 text-xs">Waiting for Host</h4>
-                        <p className="text-[11px] text-amber-700 leading-relaxed">
-                          You have paid the entry fee. The seller must match the fee to start the match.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl text-center space-y-3">
-                        <div className="w-10 h-10 bg-amber-100 rounded-full flex items-center justify-center mx-auto text-xl">🏆</div>
-                        <h4 className="font-bold text-amber-800 text-xs font-display">Match Fee Required</h4>
-                        <p className="text-[11px] text-amber-700 leading-relaxed">
-                          Match the buyer's ₹{order.price} entry fee to accept this challenge. Winnings payout is 1.8x pool!
-                        </p>
-                        <button
-                          onClick={handleSellerPayEscrow}
-                          disabled={sellerPayLoading}
-                          className="btn-primary w-full justify-center !bg-amber-600 hover:!bg-amber-700 disabled:opacity-60 text-xs py-2.5"
-                        >
-                          {sellerPayLoading ? <Loader className="h-4 w-4 animate-spin mx-auto" /> : `Pay Entry Fee (₹${order.price})`}
-                        </button>
-                      </div>
-                    )}
+              {/* ── Seller Delivery Note Box ── */}
+              {order.deliveryNote && (
+                <div style={{ marginBottom: '16px' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 600, color: '#059669', marginBottom: '6px' }}>
+                    Seller delivery note
                   </div>
-                )}
-
-                {/* ── Match Outcome Selection & Voting Dashboard ── */}
-                {isPlayground && order.status === 'inProgress' && order.buyerPaid && order.sellerPaid && (
-                  <div className="bg-stripe-purple/5 border border-stripe-purple/20 p-4 rounded-xl space-y-3">
-                    <div className="flex items-center gap-1.5 border-b border-stripe-purple/10 pb-2">
-                      <Trophy className="h-4 w-4 text-stripe-purple" />
-                      <h4 className="font-display font-bold text-stripe-slate text-xs">Match Outcome</h4>
-                    </div>
-
-                    <p className="text-[10px] text-stripe-muted leading-relaxed">
-                      Both entry fees confirmed ✅ — declare your match result below. If both select the same result, votes will reset.
-                    </p>
-
-                    {voteConflictError && (
-                      <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg p-2.5 text-[10px] font-semibold leading-relaxed animate-pulse">
-                        {voteConflictError}
-                      </div>
-                    )}
-
-                    {hasVoted ? (
-                      <div className="bg-white p-3 rounded-lg border border-stripe-border space-y-1.5 text-center">
-                        <div className="text-xs font-bold text-stripe-slate">
-                          You declared: <span className={myVote === 'win' ? 'text-emerald-600' : 'text-slate-600'}>{myVote === 'win' ? '🏆 You Win' : '💀 You Lose'}</span>
-                        </div>
-                        <p className="text-[10px] text-stripe-muted">
-                          {hasOtherVoted
-                            ? 'Both voted — settling match result...'
-                            : "⏳ Waiting for opponent's vote..."}
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        <h5 className="text-[10px] font-bold text-stripe-slate text-center uppercase tracking-wider">What is the match result?</h5>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => voteMatchResult('win')}
-                            disabled={votingOutcome}
-                            className="flex-1 py-2 px-3 rounded-lg border font-bold text-xs bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 transition-all text-center flex items-center justify-center gap-1 shadow-sm"
-                          >
-                            🏆 I Won
-                          </button>
-                          <button
-                            onClick={() => voteMatchResult('lose')}
-                            disabled={votingOutcome}
-                            className="flex-1 py-2 px-3 rounded-lg border font-bold text-xs bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 transition-all text-center flex items-center justify-center gap-1 shadow-sm"
-                          >
-                            💀 I Lost
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-between text-[9px] text-stripe-muted pt-2 border-t border-stripe-purple/10">
-                      <span>Opponent: <strong>{hasOtherVoted ? 'Voted ✓' : 'Voting...'}</strong></span>
-                      <span>Prize pool: <strong>₹{2 * order.price}</strong></span>
-                    </div>
-                  </div>
-                )}
-
-                {/* ── Standard Escrow Protection Notice ── */}
-                {!isPlayground && ['pending', 'inProgress'].includes(order.status) && (
-                  <div className="flex items-start gap-2 bg-stripe-purple/10 text-stripe-purple p-3 rounded-lg text-xs leading-relaxed">
-                    <Shield className="h-4 w-4 shrink-0 mt-0.5" />
-                    {order.paymentMethod === 'manual' ? (
-                      isBuyer
-                        ? 'Payment made directly to seller via UPI. Please contact support in case of dispute.'
-                        : 'You received the payment directly via UPI. Please deliver the requested work.'
-                    ) : (
-                      isBuyer
-                        ? 'Funds are held securely by Cosen. Released only when you approve.'
-                        : 'Funds are in escrow. Deliver the work to receive payment.'
-                    )}
-                  </div>
-                )}
-
-                {/* ── Playground Match Completed Banner ── */}
-                {isPlayground && order.status === 'completed' && (
-                  <div>
-                    {order.winnerId === user._id ? (
-                      <div className="flex flex-col items-center p-4 bg-emerald-50 rounded-xl border border-emerald-200 text-center space-y-2">
-                        <div className="text-2xl animate-bounce">🏆</div>
-                        <span className="font-bold text-emerald-800 text-xs">Victory! You Won!</span>
-                        <span className="text-[10px] text-emerald-700 leading-relaxed">
-                          The prize pool of <strong>₹{2 * order.price}</strong> (net payout ₹{(order.winnerEarnings || order.price * 1.8).toLocaleString()}) has been successfully credited to your account!
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-center p-4 bg-slate-50 rounded-xl border border-slate-200 text-center space-y-2">
-                        <div className="text-2xl">🤝</div>
-                        <span className="font-bold text-stripe-slate text-xs font-display">Match Concluded</span>
-                        <span className="text-[10px] text-stripe-steel leading-relaxed">
-                          The match has completed. The prize pool has been awarded to the winner ({order.winnerId === order.buyer._id ? 'Buyer' : 'Seller'}). Better luck next time!
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* ── Standard (Non-Playground) Workflow ── */}
-                {/* Actions are now handled in the OrderLifecycle component above */}
-
-                {!isPlayground && order.status === 'completed' && (!isBuyer || order.isReviewed) && (
-                  <div className="flex flex-col items-center p-4 bg-slate-50 rounded-xl border border-slate-100 text-center">
-                    <CheckCircle className="h-6 w-6 text-green-500 mb-2" />
-                    <span className="font-semibold text-stripe-slate text-sm font-display">Order Completed</span>
-                    
-                    {order.payout ? (
-                      order.payout.status === 'paid' ? (
-                        <>
-                          <div className="mt-3 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <span>💸 Payment Successfully</span>
-                          </div>
-                          <span className="text-[11px] text-stripe-muted mt-2">
-                            Earnings of <strong>₹{order.payout.amount?.toLocaleString()}</strong> successfully transferred to your UPI ID: <strong className="font-mono text-stripe-slate">{order.payout.upi_id}</strong>
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <div className="mt-3 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
-                            <span>⏳ Processing Payment</span>
-                          </div>
-                          <span className="text-[11px] text-stripe-muted mt-2">
-                            Manual payout transfer of <strong>₹{order.payout.amount?.toLocaleString()}</strong> is being processed to UPI ID: <strong className="font-mono text-stripe-slate">{order.payout.upi_id || 'NOT SET'}</strong>
-                          </span>
-                        </>
-                      )
-                    ) : (
-                      <span className="text-xs text-stripe-muted mt-1">Payment released.</span>
-                    )}
-
-                    {order.isReviewed && !order.review && (
-                      <span className="mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-50 text-amber-600 border border-amber-200">
-                        <Star className="h-3.5 w-3.5 fill-amber-500" /> You reviewed this order
-                      </span>
-                    )}
-                    {order.review && (
-                      <div className="mt-4 w-full text-left bg-white p-3 rounded-lg border border-slate-200 shadow-sm">
-                        <div className="flex items-center justify-between mb-1.5">
-                          <span className="text-xs font-bold text-stripe-slate">{isBuyer ? 'Your Review' : 'Buyer\'s Review'}</span>
-                          <div className="flex gap-0.5">
-                            {[...Array(5)].map((_, i) => (
-                              <Star key={i} className={`h-3 w-3 ${i < order.review.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-200'}`} />
-                            ))}
-                          </div>
-                        </div>
-                        {order.review.comment && (
-                          <p className="text-xs text-stripe-steel italic border-l-2 border-stripe-purple/20 pl-2 py-0.5">"{order.review.comment}"</p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* ── SendiYou Connection Panel ── */}
-            {isSendiYou && (
-              <div className="stripe-card p-5 space-y-4" style={{ border: '2px solid #FBCFE8', background: 'linear-gradient(135deg,#FFF0F8,#FFF)' }}>
-                {/* Header */}
-                <div className="flex items-center gap-2">
-                  <Heart className="h-5 w-5 text-pink-500 fill-pink-100 stroke-pink-400" />
-                  <span className="font-bold text-stripe-slate text-sm">SendiYou Connection</span>
-                </div>
-
-                {/* Expiry countdown */}
-                {sendiExpiresAt && (
-                  <div className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold ${isExpired ? 'bg-red-50 text-red-600 border border-red-200' : 'bg-pink-50 text-pink-700 border border-pink-200'}`}>
-                    <Timer className="h-3.5 w-3.5 shrink-0" />
-                    {isExpired ? '⏰ This connection has expired' : `⏳ Expires in ${timeLeft}`}
-                  </div>
-                )}
-
-                {/* Profile Reveal Toggle */}
-                <div>
-                  <p className="text-xs text-stripe-muted mb-2">Share your profile with everyone in this chat?</p>
-                  <button
-                    onClick={handleRevealToggle}
-                    disabled={revealLoading}
-                    className="w-full py-2.5 px-4 rounded-xl border-2 font-semibold text-sm transition-all duration-200 flex items-center justify-center gap-2"
+                  <div
                     style={{
-                      borderColor: myRevealed ? '#EC4899' : '#E6EBF1',
-                      background: myRevealed ? '#FFF0F8' : '#FAFAFA',
-                      color: myRevealed ? '#BE185D' : '#64748B',
+                      padding: '12px',
+                      borderRadius: '10px',
+                      backgroundColor: '#ECFDF5',
+                      border: '1px solid #A7F3D0',
+                      fontSize: '13px',
+                      color: '#065F46',
+                      whiteSpace: 'pre-wrap',
+                      lineHeight: 1.5,
                     }}
                   >
-                    {revealLoading ? <Loader className="h-4 w-4 animate-spin" /> : myRevealed ? <><Eye className="h-4 w-4" /> My Profile Visible ✓</> : <><EyeOff className="h-4 w-4" /> Show My Profile</>}
-                  </button>
-                  <p className="text-[11px] text-stripe-muted mt-1.5 text-center">
-                    {myRevealed
-                      ? revealedOthers.length > 0
-                        ? `👀 ${revealedOthers.length} person(s) revealed their profile too!`
-                        : '⏳ Your profile is visible. Waiting for others to reveal…'
-                      : revealedOthers.length > 0
-                        ? `🌟 ${revealedOthers.length} person(s) have revealed — reveal yours to see them!`
-                        : 'Click to share your real profile with everyone in this chat.'}
-                  </p>
+                    {order.deliveryNote}
+                  </div>
+                </div>
+              )}
+
+              {/* ── Escrow Trust Guarantee Strip ── */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '10px',
+                  padding: '12px',
+                  borderRadius: '11px',
+                  backgroundColor: '#ECFDF5',
+                  border: '1px solid #D1FAE5',
+                  color: '#065F46',
+                  fontSize: '12px',
+                  lineHeight: 1.5,
+                }}
+              >
+                <Shield style={{ width: 15, height: 15, color: '#059669', flexShrink: 0, marginTop: 1 }} />
+                <span>
+                  {order.paymentMethod === 'manual'
+                    ? 'Direct campus UPI order. Keep payment screenshots in chat for moderator protection.'
+                    : 'Protected by Cosen Escrow. Funds are released only when delivery is approved.'}
+                </span>
+              </div>
+            </div>
+
+            {/* 2. SendiYou Anonymous Reveal Panel */}
+            {isSendiYou && (
+              <div
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid #FBCFE8',
+                  borderRadius: '16px',
+                  padding: '20px',
+                  boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Heart style={{ width: 17, height: 17, color: '#EC4899', fill: '#FCE7F3' }} />
+                    <span style={{ fontSize: '14.5px', fontWeight: 700, color: '#111827' }}>SendiYou privacy</span>
+                  </div>
+                  {sendiExpiresAt && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        backgroundColor: isExpired ? '#FEF2F2' : '#FDF2F8',
+                        color: isExpired ? '#DC2626' : '#BE185D',
+                      }}
+                    >
+                      <Timer style={{ width: 12, height: 12 }} />
+                      {isExpired ? 'Expired' : timeLeft}
+                    </span>
+                  )}
                 </div>
 
-                {/* Revealed Profiles — show cards for anyone who revealed */}
+                <p style={{ fontSize: '12.5px', color: '#6B7280', margin: '0 0 12px', lineHeight: 1.5 }}>
+                  {myRevealed
+                    ? revealedOthers.length > 0
+                      ? `${revealedOthers.length} member(s) revealed their profile too.`
+                      : 'Your profile is visible to this room. You can hide it anytime.'
+                    : revealedOthers.length > 0
+                    ? `${revealedOthers.length} member(s) revealed their identity — reveal yours to connect!`
+                    : 'You are chatting anonymously. Reveal your real campus profile whenever you feel comfortable.'}
+                </p>
+
+                <button
+                  type="button"
+                  onClick={handleRevealToggle}
+                  disabled={revealLoading}
+                  style={{
+                    fontFamily: FONT_STACK,
+                    width: '100%',
+                    height: '40px',
+                    borderRadius: '10px',
+                    border: myRevealed ? '1px solid #F9A8D4' : '1px solid #111827',
+                    backgroundColor: myRevealed ? '#FDF2F8' : '#111827',
+                    color: myRevealed ? '#BE185D' : '#FFFFFF',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '7px',
+                  }}
+                >
+                  {revealLoading ? (
+                    <Loader style={{ width: 15, height: 15 }} className="animate-spin" />
+                  ) : myRevealed ? (
+                    <>
+                      <Eye style={{ width: 15, height: 15 }} /> Profile Visible ✓
+                    </>
+                  ) : (
+                    <>
+                      <EyeOff style={{ width: 15, height: 15 }} /> Reveal My Profile
+                    </>
+                  )}
+                </button>
+
                 {revealedOthers.length > 0 && (
-                  <div className="space-y-3 border-t border-pink-100 pt-3">
-                    <p className="text-xs font-bold text-pink-700">🌟 Revealed profiles you can see:</p>
+                  <div style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid #FCE7F3', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     {[
-                      // Seller if they revealed
                       order.sellerRevealed || revealedIds.includes(order.seller?._id)
-                        ? { label: 'Poster', person: order.seller }
+                        ? { label: 'Host', person: order.seller }
                         : null,
-                      // Buyer if they revealed
                       revealedIds.includes(order.buyer?._id) && order.buyer?._id !== user._id
-                        ? { label: 'Member', person: order.buyer }
+                        ? { label: 'Peer', person: order.buyer }
                         : null,
-                    ].filter(Boolean).map(({ label, person }) => person && (
-                      <div key={person._id} className="flex items-center gap-3 bg-white rounded-xl border border-pink-100 p-3">
-                        <img
-                          src={person.avatar?.url || `https://ui-avatars.com/api/?name=${encodeURIComponent(person.name)}&background=EC4899&color=fff&bold=true`}
-                          alt={person.name}
-                          className="w-10 h-10 rounded-full object-cover border-2 border-pink-200 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <p className="font-bold text-stripe-slate text-sm truncate">{person.name}</p>
-                          <p className="text-xs text-stripe-muted">{label} · {person.department || 'Campus Student'}</p>
-                          {person.isPhoneVerified && person.phone && (
-                            <a
-                              href={`https://wa.me/${person.phone.replace(/[^0-9]/g, '')}?text=Hey! We matched on Cosen's SendiYou 💌`}
-                              target="_blank" rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 mt-1 text-[11px] font-bold px-2 py-0.5 rounded-full"
-                              style={{ background: '#25D36620', color: '#128C7E' }}
-                            >
-                              <svg viewBox="0 0 24 24" fill="#25D366" className="h-3 w-3"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
-                              WhatsApp
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                    ]
+                      .filter(Boolean)
+                      .map(({ label, person }) =>
+                        person ? (
+                          <div
+                            key={person._id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '10px',
+                              padding: '10px',
+                              borderRadius: '11px',
+                              backgroundColor: '#FAFAFA',
+                              border: '1px solid #F3F4F6',
+                            }}
+                          >
+                            <img
+                              src={
+                                person.avatar?.url ||
+                                `https://ui-avatars.com/api/?name=${encodeURIComponent(person.name)}&background=111827&color=fff&bold=true`
+                              }
+                              alt={person.name}
+                              style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
+                            />
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <Link
+                                to={`/profile/${person._id}`}
+                                style={{ fontSize: '13.5px', fontWeight: 600, color: '#111827', textDecoration: 'none', display: 'block' }}
+                              >
+                                {person.name}
+                              </Link>
+                              <div style={{ fontSize: '11.5px', color: '#6B7280' }}>
+                                {label} · {person.department || 'Campus Student'}
+                              </div>
+                            </div>
+                            {person.isPhoneVerified && person.phone && (
+                              <a
+                                href={`https://wa.me/${person.phone.replace(/\D/g, '')}?text=${encodeURIComponent("Hey! We matched on Cosen's SendiYou 💌")}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{
+                                  padding: '5px 9px',
+                                  borderRadius: '8px',
+                                  backgroundColor: '#ECFDF5',
+                                  color: '#047857',
+                                  fontSize: '11.5px',
+                                  fontWeight: 600,
+                                  textDecoration: 'none',
+                                }}
+                              >
+                                WhatsApp
+                              </a>
+                            )}
+                          </div>
+                        ) : null
+                      )}
                   </div>
                 )}
               </div>
             )}
-
-            {/* WhatsApp info card — hidden for SendiYou (handled above) */}
-            {!isSendiYou && (
-            <div className="stripe-card bg-white p-5">
-              <div className="flex items-center gap-2 mb-3">
-                <svg viewBox="0 0 24 24" fill={WA_GREEN} className="h-5 w-5 shrink-0">
-                  <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
-                </svg>
-                <span className="font-semibold text-stripe-slate text-sm">WhatsApp Chat</span>
-              </div>
-              {waLink ? (
-                <p className="text-xs text-stripe-muted leading-relaxed">
-                  {otherParty?.name?.split(' ')[0] || (isBuyer ? "Seller" : "Buyer")} has a phone number on file. Click the WhatsApp button in the chat header to connect directly.
-                </p>
-              ) : (
-                <p className="text-xs text-stripe-muted leading-relaxed">
-                  WhatsApp will be available once <strong>{isBuyer ? 'the seller' : 'you'}</strong> provide{isBuyer ? 's' : ''} a phone number in profile settings.
-                </p>
-              )}
-            </div>
-            )}
-
-
-            <div className="flex items-start gap-2 text-xs text-stripe-muted px-2">
-              <Info className="h-4 w-4 shrink-0" />
-              Do not pay outside the platform. Funds are protected under Cosen's escrow guarantee.
-            </div>
           </div>
-
         </div>
       </div>
 
       {/* ── Review Modal ── */}
       {showReviewModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-0">
-          <div className="absolute inset-0 bg-stripe-slate/40 backdrop-blur-sm" onClick={() => setShowReviewModal(false)} />
-          <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-md p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-200">
-            <h2 className="text-2xl font-display font-bold text-stripe-slate mb-2">Leave a Review</h2>
-            <p className="text-sm text-stripe-muted mb-6">How was your experience with {otherParty.name}?</p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+            onClick={() => setShowReviewModal(false)}
+          />
+          <div
+            style={{
+              position: 'relative',
+              backgroundColor: '#FFFFFF',
+              border: '1px solid #E5E7EB',
+              borderRadius: '20px',
+              padding: '28px',
+              width: '100%',
+              maxWidth: '420px',
+              fontFamily: FONT_STACK,
+              boxShadow: '0 24px 48px -12px rgba(0, 0, 0, 0.18)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+              <h2 style={{ fontFamily: FONT_STACK, fontSize: '20px', fontWeight: 700, color: '#111827', margin: 0 }}>
+                Rate your experience
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowReviewModal(false)}
+                style={{ background: 'none', border: 'none', color: '#6B7280', cursor: 'pointer', padding: 4 }}
+              >
+                <X style={{ width: 18, height: 18 }} />
+              </button>
+            </div>
+            <p style={{ fontSize: '13.5px', color: '#6B7280', margin: '0 0 20px' }}>
+              How was working with <strong style={{ color: '#111827' }}>{otherParty?.name}</strong>?
+            </p>
 
             <form onSubmit={handleReviewSubmit}>
-              <div className="flex justify-center gap-2 mb-6">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    type="button"
-                    className="p-1 transition-transform hover:scale-110"
-                    onClick={() => setReviewRating(star)}
-                  >
-                    <Star
-                      className={`h-10 w-10 ${
-                        reviewRating >= star ? 'fill-amber-400 text-amber-400' : 'fill-slate-100 text-slate-200'
-                      }`}
-                    />
-                  </button>
-                ))}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '20px' }}>
+                <div style={{ display: 'flex', gap: '6px', marginBottom: '6px' }}>
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setReviewRating(star)}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        padding: '4px',
+                        cursor: 'pointer',
+                        transform: reviewRating === star ? 'scale(1.1)' : 'scale(1)',
+                        transition: 'transform 0.15s ease',
+                      }}
+                    >
+                      <Star
+                        style={{
+                          width: 34,
+                          height: 34,
+                          color: reviewRating >= star ? '#F59E0B' : '#E5E7EB',
+                          fill: reviewRating >= star ? '#F59E0B' : '#F9FAFB',
+                        }}
+                      />
+                    </button>
+                  ))}
+                </div>
+                <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#D97706' }}>
+                  {RATING_LABELS[reviewRating]}
+                </span>
               </div>
 
-              <div className="mb-6">
-                <label className="block text-sm font-semibold text-stripe-slate mb-2">Comment (Optional)</label>
+              {/* 1-Click Quick Feedback Chips */}
+              <div style={{ marginBottom: '14px' }}>
+                <div style={{ fontSize: '12px', fontWeight: 600, color: '#6B7280', marginBottom: '7px' }}>
+                  Quick highlights (tap to add)
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {[
+                    'Fast delivery',
+                    'Clear explanation',
+                    'Great quality',
+                    'Friendly peer',
+                    'Worth the price',
+                  ].map((chip) => {
+                    const alreadyAdded = reviewComment.toLowerCase().includes(chip.toLowerCase());
+                    return (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => {
+                          if (alreadyAdded) return;
+                          setReviewComment((prev) => {
+                            const trimmed = prev.trim();
+                            return trimmed ? `${trimmed} · ${chip}` : `${chip}! `;
+                          });
+                        }}
+                        style={{
+                          fontFamily: FONT_STACK,
+                          fontSize: '12px',
+                          fontWeight: 500,
+                          padding: '5px 10px',
+                          borderRadius: '999px',
+                          border: alreadyAdded ? '1px solid #111827' : '1px solid #E5E7EB',
+                          backgroundColor: alreadyAdded ? '#111827' : '#FAFAFA',
+                          color: alreadyAdded ? '#FFFFFF' : '#374151',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {alreadyAdded ? `✓ ${chip}` : `+ ${chip}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '20px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                  <label style={{ fontSize: '13px', fontWeight: 600, color: '#374151' }}>
+                    Written feedback <span style={{ color: '#9CA3AF', fontWeight: 400 }}>(optional)</span>
+                  </label>
+                  <span style={{ fontSize: '11.5px', color: '#9CA3AF' }}>{reviewComment.length}/500</span>
+                </div>
                 <textarea
-                  className="stripe-input w-full min-h-[100px] resize-none"
-                  placeholder="What did you like about this service?"
+                  placeholder="Share what went well or how fast they delivered…"
                   value={reviewComment}
                   onChange={(e) => setReviewComment(e.target.value)}
                   maxLength={500}
+                  style={{
+                    fontFamily: FONT_STACK,
+                    width: '100%',
+                    minHeight: '96px',
+                    padding: '11px 13px',
+                    borderRadius: '12px',
+                    border: '1px solid #D1D5DB',
+                    fontSize: '14px',
+                    color: '#111827',
+                    resize: 'none',
+                    outline: 'none',
+                  }}
                 />
               </div>
 
-              <div className="flex gap-3">
+              <div style={{ display: 'flex', gap: '10px' }}>
                 <button
                   type="button"
                   onClick={() => setShowReviewModal(false)}
-                  className="btn-outline flex-1 justify-center"
+                  style={{
+                    fontFamily: FONT_STACK,
+                    flex: 1,
+                    height: '42px',
+                    borderRadius: '10px',
+                    border: '1px solid #E5E7EB',
+                    backgroundColor: '#FFFFFF',
+                    color: '#374151',
+                    fontSize: '13.5px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
                 >
                   Skip
                 </button>
                 <button
                   type="submit"
                   disabled={submittingReview}
-                  className="btn-primary flex-1 justify-center"
+                  style={{
+                    fontFamily: FONT_STACK,
+                    flex: 1,
+                    height: '42px',
+                    borderRadius: '10px',
+                    border: 'none',
+                    backgroundColor: '#111827',
+                    color: '#FFFFFF',
+                    fontSize: '13.5px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '7px',
+                  }}
                 >
-                  {submittingReview ? <Loader className="h-5 w-5 animate-spin" /> : 'Submit Review'}
+                  {submittingReview ? <Loader style={{ width: 16, height: 16 }} className="animate-spin" /> : 'Submit Review'}
                 </button>
               </div>
             </form>

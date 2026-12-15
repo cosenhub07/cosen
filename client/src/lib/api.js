@@ -13,25 +13,32 @@ if (BASE_URL !== '/api' && !BASE_URL.endsWith('/api')) {
 const api = axios.create({
   baseURL: BASE_URL,
   headers: { 'Content-Type': 'application/json' },
-  timeout: 10000,
+  withCredentials: true,
+  timeout: 30000,
 });
 
-// Attach JWT token to every request automatically
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('cosen_token');
-  if (token) config.headers.Authorization = `Bearer ${token}`;
-  return config;
-});
-
-// Handle 401 globally — clear token and redirect to login
+// Handle 401 & 403 account suspension globally
 api.interceptors.response.use(
   (res) => res,
   (error) => {
-    if (error.response?.status === 401) {
+    const status = error.response?.status;
+
+    if (status === 401) {
       localStorage.removeItem('cosen_token');
       localStorage.removeItem('cosen_user');
-      window.location.href = '/login';
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login';
+      }
+    } else if (status === 403) {
+      const msg = String(error.response?.data?.message || '').toLowerCase();
+      if (msg.includes('suspended')) {
+        const allowedPaths = ['/account-suspended', '/contact', '/login', '/terms', '/privacy', '/refund'];
+        if (!allowedPaths.includes(window.location.pathname)) {
+          window.location.href = '/account-suspended';
+        }
+      }
     }
+
     return Promise.reject(error);
   }
 );
