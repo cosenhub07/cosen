@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronRight, AlertCircle, Loader, Eye, EyeOff, Mail, Lock } from 'lucide-react';
 import { GoogleLogin } from '@react-oauth/google';
+import { isNativeApp, nativeGoogleSignIn } from '../lib/native';
 import useAuthStore from '../store/authStore';
 import BrandLogo from '../components/BrandLogo';
 
@@ -72,6 +73,22 @@ export default function Login() {
     }
   };
 
+  const handleNativeGoogleSignIn = async () => {
+    setGlobalError('');
+    try {
+      const webClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+      const idToken = await nativeGoogleSignIn(webClientId);
+      const result = await useAuthStore.getState().loginWithGoogle(idToken);
+      if (result.success) {
+        navigate('/browse');
+      } else {
+        setGlobalError(result.message || 'Google sign-in failed.');
+      }
+    } catch (err) {
+      setGlobalError(err?.message || 'Google sign-in was cancelled or failed. Please try again.');
+    }
+  };
+
   /* ── Google ── */
   const handleGoogleSuccess = async (credentialResponse) => {
     setGlobalError('');
@@ -127,10 +144,32 @@ export default function Login() {
 
             {/* Google login */}
             <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1.5rem' }}>
-              <GoogleLogin
-                onSuccess={handleGoogleSuccess}
-                onError={() => setGlobalError('Google sign-in was cancelled or failed. Please try again.')}
-              />
+              {isNativeApp() ? (
+                <button
+                  type="button"
+                  onClick={handleNativeGoogleSignIn}
+                  disabled={loading}
+                  style={{
+                    width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.625rem',
+                    background: '#fff', color: '#1F2937', fontWeight: 600, fontSize: '0.9rem',
+                    padding: '0.7rem 1rem', borderRadius: '0.5rem', border: '1px solid #DADCE0',
+                    cursor: loading ? 'not-allowed' : 'pointer', boxShadow: '0 1px 2px rgba(0,0,0,0.04)'
+                  }}
+                >
+                  <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+                    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+                    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+                    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+                    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+                  </svg>
+                  Continue with Google
+                </button>
+              ) : (
+                <GoogleLogin
+                  onSuccess={handleGoogleSuccess}
+                  onError={() => setGlobalError('Google sign-in was cancelled or failed. Please try again.')}
+                />
+              )}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', fontSize: '0.75rem', color: '#94A3B8', marginBottom: '1.5rem', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>

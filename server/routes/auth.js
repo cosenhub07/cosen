@@ -38,7 +38,9 @@ const buildUserPayload = (u) => ({
   idCardImageUrl: u.id_card_image_url,
   idCardStatus: u.id_card_status || 'unsubmitted',
   idCardRejectionReason: u.id_card_rejection_reason || null,
-  isSellerVerified: u.id_card_status === 'approved',
+  portfolioUrl: u.portfolio_url || '',
+  primarySkillCategory: u.primary_skill_category || '',
+  isSellerVerified: u.id_card_status === 'approved' && (u.role === 'both' || u.role === 'seller' || u.role === 'admin'),
   isSuspended: u.is_suspended || false,
   instagramUrl: u.instagram_url,
   facebookUrl: u.facebook_url,
@@ -120,10 +122,12 @@ const clearPendingRegistration = (res, email) => {
 const sendToken = (user, statusCode, res, message = 'Success') => {
   const token = signToken(user.id);
   res.cookie('cosen_token', token, getCookieOptions());
+  const isCapacitor = res.req?.headers?.['x-cosen-platform'] === 'capacitor';
   res.status(statusCode).json({
     success: true,
     message,
     user: buildUserPayload(user),
+    ...(isCapacitor ? { token } : {}),
   });
 };
 
@@ -215,8 +219,8 @@ router.post('/register', async (req, res) => {
     const hashedOtp = crypto.createHash('sha256').update(otp).digest('hex');
     const otpExpire = Date.now() + 15 * 60 * 1000;
 
-    // Map wizard role value to DB role ('student' for only as a student, 'both' for student + seller both)
-    const dbRole = (role === 'student' || role === 'buyer') ? 'student' : role === 'seller' ? 'seller' : 'both';
+    // All new accounts start as 'student' — Verified Creator (seller) access is granted only after Admin vetting or direct invite
+    const dbRole = 'student';
 
     const pendingUser = {
       name: name.trim(),

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Cosen</string>
+    <string name="title_activity_main">Cosen</string>
+    <string name="package_name">online.cosen.app</string>
+    <string name="custom_url_scheme">online.cosen.app</string>
+</resources>

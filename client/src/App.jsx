@@ -1,5 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
+import { initNativeApp } from './lib/native';
 import Navbar from './components/Navbar';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
@@ -85,6 +86,10 @@ function TitleUpdater() {
 }
 
 function App() {
+  useEffect(() => {
+    initNativeApp();
+  }, []);
+
   return (
     <Router>
       <TitleUpdater />

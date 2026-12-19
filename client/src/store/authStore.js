@@ -1,5 +1,13 @@
 import { create } from 'zustand';
+import { Capacitor } from '@capacitor/core';
 import api from '../lib/api';
+
+// Helper: persist Bearer token ONLY on native Capacitor builds (web stays HttpOnly cookie-only)
+const saveNativeToken = (token) => {
+  if (Capacitor.isNativePlatform() && token) {
+    localStorage.setItem('cosen_native_token', token);
+  }
+};
 
 // Purge any legacy JWT from localStorage (auth now uses an HttpOnly cookie)
 localStorage.removeItem('cosen_token');
@@ -56,6 +64,7 @@ const useAuthStore = create((set, get) => ({
         set({ user: null, pendingEmail: email, loading: false });
         return { success: true, pendingVerification: true, email, message: data.message };
       }
+      saveNativeToken(data.token);
       localStorage.setItem('cosen_user', JSON.stringify(data.user));
       sessionStorage.removeItem('cosen_pending_email');
       set({ user: data.user, pendingEmail: null, loading: false });
@@ -72,6 +81,7 @@ const useAuthStore = create((set, get) => ({
     set({ loading: true, error: null });
     try {
       const { data } = await api.post('/auth/login', { email, password });
+      saveNativeToken(data.token);
       localStorage.setItem('cosen_user', JSON.stringify(data.user));
       sessionStorage.removeItem('cosen_pending_email');
       set({ user: data.user, pendingEmail: null, loading: false });
@@ -91,6 +101,7 @@ const useAuthStore = create((set, get) => ({
       // Ignore network errors while clearing session cookie
     }
     localStorage.removeItem('cosen_token');
+    localStorage.removeItem('cosen_native_token');
     localStorage.removeItem('cosen_user');
     sessionStorage.removeItem('cosen_pending_email');
     set({ user: null, pendingEmail: null, error: null });
@@ -111,6 +122,7 @@ const useAuthStore = create((set, get) => ({
     set({ loading: true, error: null });
     try {
       const { data } = await api.post('/auth/google', { token: credential });
+      saveNativeToken(data.token);
       localStorage.setItem('cosen_user', JSON.stringify(data.user));
       sessionStorage.removeItem('cosen_pending_email');
       set({ user: data.user, pendingEmail: null, loading: false });
@@ -128,6 +140,7 @@ const useAuthStore = create((set, get) => ({
     try {
       const email = get().pendingEmail || get().user?.email;
       const { data } = await api.post('/auth/verify-otp', { otp, email });
+      saveNativeToken(data.token);
       localStorage.setItem('cosen_user', JSON.stringify(data.user));
       sessionStorage.removeItem('cosen_pending_email');
       set({ user: data.user, pendingEmail: null, loading: false });
@@ -224,6 +237,7 @@ const useAuthStore = create((set, get) => ({
       const { data } = await api.post(`/auth/reset-password/${token}`, { password });
       // The backend sets the HttpOnly auth cookie upon successful reset
       if (data.user) {
+        saveNativeToken(data.token);
         localStorage.setItem('cosen_user', JSON.stringify(data.user));
         set({ user: data.user, loading: false });
       } else {

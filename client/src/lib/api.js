@@ -1,4 +1,7 @@
 import axios from 'axios';
+import { Capacitor } from '@capacitor/core';
+
+const isNative = Capacitor.isNativePlatform();
 
 // In production, always use the real backend URL.
 // In local dev, Vite's proxy handles /api → localhost:5000.
@@ -12,9 +15,23 @@ if (BASE_URL !== '/api' && !BASE_URL.endsWith('/api')) {
 }
 const api = axios.create({
   baseURL: BASE_URL,
-  headers: { 'Content-Type': 'application/json' },
+  headers: {
+    'Content-Type': 'application/json',
+    ...(isNative ? { 'X-Cosen-Platform': 'capacitor' } : {}),
+  },
   withCredentials: true,
   timeout: 30000,
+});
+
+// On native Android/iOS, attach Bearer token as reliable fallback alongside cookies
+api.interceptors.request.use((config) => {
+  if (isNative) {
+    const nativeToken = localStorage.getItem('cosen_native_token');
+    if (nativeToken) {
+      config.headers.Authorization = `Bearer ${nativeToken}`;
+    }
+  }
+  return config;
 });
 
 // Handle 401 & 403 account suspension globally
@@ -25,6 +42,7 @@ api.interceptors.response.use(
 
     if (status === 401) {
       localStorage.removeItem('cosen_token');
+      localStorage.removeItem('cosen_native_token');
       localStorage.removeItem('cosen_user');
       if (window.location.pathname !== '/login') {
         window.location.href = '/login';

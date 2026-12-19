@@ -17,6 +17,10 @@ const allowedOrigins = [
   'http://localhost:5174',
   'http://localhost:5175',
   'http://localhost:5000',
+  // Native mobile app origins (Capacitor Android / iOS)
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
   // Production frontend
   'https://cosen.online',
   'https://www.cosen.online',
@@ -49,7 +53,7 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Cosen-Platform'],
 }));
 
 // Handle preflight requests explicitly
