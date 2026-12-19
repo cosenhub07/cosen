@@ -1,6 +1,64 @@
+import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { PILLARS, FONT_MONO } from './landingData';
+
+function PillarMedia({ video, image, alt }) {
+    const videoRef = useRef(null);
+
+    useEffect(() => {
+        const el = videoRef.current;
+        if (!el || !video) return undefined;
+
+        const prefersReduced = window.matchMedia?.(
+            '(prefers-reduced-motion: reduce)'
+        ).matches;
+        if (prefersReduced) {
+            el.pause();
+            return undefined;
+        }
+
+        const observer = new IntersectionObserver(
+            ([entry]) => {
+                if (entry.isIntersecting) {
+                    el.play().catch(() => {});
+                } else {
+                    el.pause();
+                }
+            },
+            { threshold: 0.25 }
+        );
+
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [video]);
+
+    if (video) {
+        return (
+            <video
+                ref={videoRef}
+                src={video}
+                poster={image}
+                autoPlay
+                loop
+                muted
+                playsInline
+                preload="metadata"
+                aria-label={alt}
+                className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
+            />
+        );
+    }
+
+    return (
+        <img
+            src={image}
+            alt={alt}
+            loading="lazy"
+            className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
+        />
+    );
+}
 
 export default function PillarsBento() {
     return (
@@ -26,14 +84,18 @@ export default function PillarsBento() {
                     </p>
                 </div>
 
-                {/* 2x2 Equal-Edge Linked Bento Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {PILLARS.map((pillar) => (
+                {/* 2x2 Equal-Edge Linked Bento Grid (Desktop) / Sticky Card Stack (Mobile) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-5 pb-6 md:pb-0">
+                    {PILLARS.map((pillar, index) => (
                         <Link
                             key={pillar.id}
                             id={pillar.id}
                             to={pillar.href}
-                            className="group flex flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-[#FAFAFA] overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:border-[#111827]/40 hover:shadow-[0_12px_28px_-12px_rgba(17,24,39,0.12)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070F3]"
+                            style={{
+                                top: `${76 + index * 14}px`,
+                                zIndex: index + 1,
+                            }}
+                            className="sticky md:static group flex flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-[#FAFAFA] overflow-hidden shadow-[0_-10px_28px_-14px_rgba(17,24,39,0.18)] md:shadow-none transition-all duration-200 hover:-translate-y-0.5 hover:border-[#111827]/40 hover:shadow-[0_12px_28px_-12px_rgba(17,24,39,0.12)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070F3]"
                         >
                             {/* Copy Area */}
                             <div className="p-6 sm:p-8">
@@ -70,11 +132,10 @@ export default function PillarsBento() {
                                 className={`relative h-48 sm:h-56 w-full overflow-hidden border-t border-[#E5E7EB] ${pillar.darkVisual ? 'bg-[#090D16]' : 'bg-[#F3F4F6]'
                                     }`}
                             >
-                                <img
-                                    src={pillar.image}
+                                <PillarMedia
+                                    video={pillar.video}
+                                    image={pillar.image}
                                     alt={pillar.imageAlt}
-                                    loading="lazy"
-                                    className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
                                 />
                                 {pillar.darkVisual && (
                                     <div

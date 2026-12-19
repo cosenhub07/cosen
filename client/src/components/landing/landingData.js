@@ -2,9 +2,7 @@ import {
     BookOpen,
     Code,
     Palette,
-    UtensilsCrossed,
     Camera,
-    Trophy,
     Music,
     Zap,
 } from 'lucide-react';
@@ -19,19 +17,23 @@ import person4 from '../../assets/person4.jpg';
 import person5 from '../../assets/person5.jpg';
 import person6 from '../../assets/person6.jpg';
 
-import imgTech from '../../assets/hero_banner_images/Tech_help.png';
 import imgSendiYou from '../../assets/hero_banner_images/sendiyou.png';
-import imgPlayground from '../../assets/hero_banner_images/playground.png';
-import imgFood from '../../assets/hero_banner_images/foodfriendship.png';
+
+import vidTech from '../../assets/hero_banner_images/tech_coding.webm';
+import imgTechPoster from '../../assets/hero_banner_images/tech_coding_poster.jpg';
+import vidDesign from '../../assets/hero_banner_images/art_design.webm';
+import imgDesignPoster from '../../assets/hero_banner_images/art_design_poster.jpg';
+import vidStudy from '../../assets/hero_banner_images/study_helper.webm';
+import imgStudyPoster from '../../assets/hero_banner_images/study_helper_poster.jpg';
 
 export const FONT_MONO =
     "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
 
 export const QUICK_SEARCH_CHIPS = [
     'Python Debugging',
-    'Homemade Tiffin',
     'Club Logo',
-    '1v1 Match',
+    'Calculus Tutoring',
+    'Event Photography',
     'SendiYou',
 ];
 
@@ -43,38 +45,41 @@ export const CATEGORY_WHEEL_MEDIA = {
 export const PILLARS = [
     {
         id: 'pillar-freelance',
-        tag: 'Freelance Services',
-        meta: 'From ₹50 · 10% escrow fee',
-        title: 'Hire campus freelancers',
-        desc: 'Book coding, design, and tutoring from ₹50; sellers keep 90%.',
+        tag: 'Tech & Coding',
+        meta: 'From ₹50 · Vetted Campus Creators',
+        title: 'Hire campus developers',
+        desc: 'Book coding, debugging, and project help from vetted senior students.',
         href: '/browse?category=Tech%20%26%20Coding',
         cta: 'Find developers',
-        image: imgTech,
+        video: vidTech,
+        image: imgTechPoster,
         imageAlt: 'Campus coding and technical freelance services preview',
-        darkVisual: false,
+        darkVisual: true,
     },
     {
-        id: 'pillar-food',
-        tag: 'Food Friendship',
-        meta: 'From ₹10 · Hostel pickup or delivery',
-        title: 'Order home-cooked campus meals',
-        desc: 'Share hostel tiffins, snacks, and evening chai starting from ₹10.',
-        href: '/browse?category=Food%20Friendship',
-        cta: 'Find campus meals',
-        image: imgFood,
-        imageAlt: 'Home-cooked hostel tiffin and campus meals preview',
-        darkVisual: false,
+        id: 'pillar-design',
+        tag: 'Art & Design',
+        meta: 'From ₹50 · Club & Brand Kits',
+        title: 'Commission campus designers',
+        desc: 'Get club logos, event posters, UI mockups, and presentations designed fast.',
+        href: '/browse?category=Art%20%26%20Design',
+        cta: 'Explore designers',
+        video: vidDesign,
+        image: imgDesignPoster,
+        imageAlt: 'Campus design and creative services preview',
+        darkVisual: true,
     },
     {
-        id: 'pillar-playground',
-        tag: 'Playground',
-        meta: '1v1 Dual-Escrow · Mutual result vote',
-        title: 'Enter 1v1 Playground matches',
-        desc: 'Both players lock stakes in escrow and confirm the winner.',
-        href: '/browse?category=Playground',
-        cta: 'See Playground matches',
-        image: imgPlayground,
-        imageAlt: 'Campus 1v1 Playground competitive matches preview',
+        id: 'pillar-study',
+        tag: 'Study Helper',
+        meta: 'From ₹50 · 1-on-1 Exam Prep',
+        title: 'Ace exams with campus toppers',
+        desc: 'Book structured study sessions, notes walkthroughs, and assignment guidance.',
+        href: '/browse?category=Study%20Helper',
+        cta: 'Find study helpers',
+        video: vidStudy,
+        image: imgStudyPoster,
+        imageAlt: 'Campus tutoring and exam prep preview',
         darkVisual: true,
     },
     {
@@ -114,24 +119,10 @@ export const CATEGORIES = [
         accent: false,
     },
     {
-        name: 'Food Friendship',
-        icon: UtensilsCrossed,
-        tag: 'From ₹10',
-        desc: 'Hostel meals and snacks',
-        accent: false,
-    },
-    {
         name: 'Photography',
         icon: Camera,
         tag: 'From ₹50',
         desc: 'Portraits and fest shoots',
-        accent: false,
-    },
-    {
-        name: 'Playground',
-        icon: Trophy,
-        tag: 'Dual stake',
-        desc: '1v1 staked campus matches',
         accent: false,
     },
     {
@@ -189,13 +180,13 @@ export const SAMPLE_PEER_SERVICES = [
     },
     {
         id: 'sample-4',
-        title: 'Homemade Rajma Chawal Tiffin',
+        title: 'Reels & Fest Aftermovie Video Editing',
         sellerName: 'Anjali Gupta',
-        department: "Home Science '25",
+        department: "Media & Film '25",
         avatar: person4,
-        category: 'Food Friendship',
-        deliveryDays: 1,
-        price: 80,
+        category: 'Other Talents',
+        deliveryDays: 2,
+        price: 399,
     },
     {
         id: 'sample-5',
@@ -238,31 +229,31 @@ export const ESCROW_STEPS = [
     },
     {
         number: '02',
-        title: 'Fund the escrow room',
-        desc: 'Pay by UPI or card into Razorpay Escrow and chat in real time.',
-        badge: 'Escrow locked',
+        title: 'Place a protected order',
+        desc: 'Pay via UPI or card with Cosen Order Protection and chat in real time.',
+        badge: 'Order protected',
         preview: {
             header: 'Step 02 · Order #CSN-409',
-            status: 'Funds Held in Escrow',
+            status: 'Order Active & Tracked',
             checks: [
-                { label: 'Payment method', value: 'Razorpay UPI Escrow' },
-                { label: 'Amount locked', value: '₹499 (Protected)' },
+                { label: 'Payment method', value: 'UPI / Online Checkout' },
+                { label: 'Order value', value: '₹499 (Order Protected)' },
                 { label: 'Order chat room', value: 'Active · Real-time Socket' },
             ],
-            note: 'Seller starts work with guaranteed funding while buyer funds stay protected.',
+            note: 'Verified creator starts work while your order stays tracked until delivery.',
         },
     },
     {
         number: '03',
-        title: 'Confirm work to release payout',
-        desc: 'Approve the delivery to send 90% to the student, or raise a dispute.',
-        badge: '90%–97% payout',
+        title: 'Confirm work & 48h creator payout',
+        desc: 'Approve the delivery to credit the creator balance — withdrawable within 48 hours.',
+        badge: '48h creator payout',
         preview: {
             header: 'Step 03 · Settlement',
             status: 'Ready for Approval',
             checks: [
-                { label: 'Seller payout (Bronze)', value: '₹449 (90% of order)' },
-                { label: 'Silver / Gold tiers', value: '94% to 97% payout' },
+                { label: 'Creator earnings (Bronze)', value: '₹449 (90% of order)' },
+                { label: 'Withdrawal SLA', value: 'Within 48 hours to UPI / Bank' },
                 { label: 'Dispute safeguard', value: 'Moderator chat transcript audit' },
             ],
             note: 'Reviews and ratings unlock only after the buyer confirms delivery.',
@@ -272,7 +263,7 @@ export const ESCROW_STEPS = [
 
 export const CONVERSION_RULES = [
     'Verified .edu and .ac.in students only',
-    '90% to 97% seller payout via Razorpay Escrow',
+    'Handpicked Verified Campus Creators & 48h payouts',
     '0% platform fee on SendiYou blind chats',
 ];
 

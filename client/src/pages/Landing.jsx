@@ -37,7 +37,7 @@ export default function Landing() {
 
   return (
     <div
-      className="landing-root min-h-screen flex flex-col bg-white text-[#111827] overflow-x-hidden antialiased"
+      className="landing-root min-h-screen flex flex-col bg-white text-[#111827] overflow-x-clip antialiased"
       style={{
         fontFamily:
           "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
