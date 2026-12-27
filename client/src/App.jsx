@@ -1,6 +1,7 @@
-import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
-import { initNativeApp } from './lib/native';
+import { initNativeApp, isNativeApp } from './lib/native';
+import useAuthStore from './store/authStore';
 import Navbar from './components/Navbar';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
@@ -36,6 +37,7 @@ import AdminOrders from './pages/admin/AdminOrders';
 import AdminBanners from './pages/admin/AdminBanners';
 import ErrorBoundary from './components/errors/ErrorBoundary';
 import OfflineBanner from './components/errors/OfflineBanner';
+import AnimatedSplash from './components/AnimatedSplash';
 import NotFound from './pages/errors/NotFound';
 import AccessDenied from './pages/errors/AccessDenied';
 import AccountSuspended from './pages/errors/AccountSuspended';
@@ -85,6 +87,14 @@ function TitleUpdater() {
   return null;
 }
 
+function HomeRoute() {
+  const user = useAuthStore((s) => s.user);
+  if (isNativeApp()) {
+    return <Navigate to={user ? '/browse' : '/login'} replace />;
+  }
+  return <Landing />;
+}
+
 function App() {
   useEffect(() => {
     initNativeApp();
@@ -92,6 +102,7 @@ function App() {
 
   return (
     <Router>
+      <AnimatedSplash />
       <TitleUpdater />
       <OfflineBanner />
       <Routes>
@@ -126,7 +137,7 @@ function App() {
               <main className="flex-grow pb-16 md:pb-0">
                 <RouteErrorBoundary>
                   <Routes>
-                    <Route path="/" element={<Landing />} />
+                    <Route path="/" element={<HomeRoute />} />
                     <Route path="/login" element={<Login />} />
                     <Route path="/signup" element={<Signup />} />
                     <Route path="/forgot-password" element={<ForgotPassword />} />

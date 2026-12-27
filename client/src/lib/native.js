@@ -73,9 +73,7 @@ export async function nativeGoogleSignIn(webClientId) {
 
   const res = await SocialLogin.login({
     provider: 'google',
-    options: {
-      scopes: ['email', 'profile'],
-    },
+    options: {},
   });
 
   const idToken = res?.result?.idToken;

@@ -22,6 +22,9 @@ allprojects {
         google()
         mavenCentral()
     }
+    if (file("D:/").exists()) {
+        layout.buildDirectory.set(file("D:/cosen-android-build/${project.name}"))
+    }
 }
 
 // Use the locally installed JDK (e.g. Android Studio JBR 25) instead of downloading a separate JDK 21 toolchain

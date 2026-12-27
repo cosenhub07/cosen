@@ -1,11 +1,18 @@
 package online.cosen.app;
 
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
 
@@ -13,10 +20,36 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(CashfreeCheckoutPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
 
-        // Allow Razorpay UPI deep links & tel/mailto links to open native apps
+        // Universal safe-area handling for all Android devices (3-button nav, gesture nav, notches, Android 8-17):
+        // Pad the root content view by systemBars + displayCutout + IME so top & bottom navbars never overlap.
+        getWindow().getDecorView().setBackgroundColor(Color.WHITE);
+        WindowInsetsControllerCompat insetsController =
+            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (insetsController != null) {
+            insetsController.setAppearanceLightStatusBars(true);
+            insetsController.setAppearanceLightNavigationBars(true);
+        }
+
+        View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            contentView.setBackgroundColor(Color.WHITE);
+            ViewCompat.setOnApplyWindowInsetsListener(contentView, (view, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() |
+                    WindowInsetsCompat.Type.displayCutout() |
+                    WindowInsetsCompat.Type.ime()
+                );
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return WindowInsetsCompat.CONSUMED;
+            });
+            ViewCompat.requestApplyInsets(contentView);
+        }
+
+        // Allow direct UPI deep links & tel/mailto links to open native apps
         if (this.bridge != null && this.bridge.getWebView() != null) {
             this.bridge.getWebView().setWebViewClient(new BridgeWebViewClient(this.bridge) {
                 @Override
